@@ -57,13 +57,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <h1 className="font-bold text-[22px] sm:text-[28px] text-[#091426] tracking-tight">KJapan</h1>
-          {isPremiumActive ? (
+          {isPremiumActive && (
             <span className="text-[12px] sm:text-[14px] font-black bg-emerald-600 text-white px-2 py-1 sm:px-3 sm:py-1.5 rounded uppercase whitespace-nowrap">
               10일 패스
-            </span>
-          ) : (
-            <span className="text-[12px] sm:text-[14px] font-extrabold bg-[#091426] text-white px-2 py-1 sm:px-3 sm:py-1.5 rounded uppercase whitespace-nowrap">
-              FREE
             </span>
           )}
         </div>
