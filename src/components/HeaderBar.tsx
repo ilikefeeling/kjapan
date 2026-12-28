@@ -35,7 +35,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   return (
     <div className="fixed top-0 left-0 right-0 w-full z-40 bg-[#fbf8fa]">
       {/* Main App Bar */}
-      <header className="w-full bg-[#fbf8fa] shadow-sm border-b border-[#c5c6cd]/30 flex justify-between items-center px-4 h-[88px]">
+      <header className="w-full bg-[#fbf8fa] shadow-sm border-b border-[#c5c6cd]/30">
+        <div className="max-w-md mx-auto w-full flex justify-between items-center px-4 h-[88px]">
         <div className="flex items-center gap-1 shrink-0">
           <button
             onClick={onOpenTranslate}
@@ -116,6 +117,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               <span>로그인</span>
             </button>
           )}
+        </div>
         </div>
       </header>
     </div>

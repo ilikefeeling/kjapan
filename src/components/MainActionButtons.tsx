@@ -1,82 +1,115 @@
 import React from 'react';
-import { MapPin, BookOpen, ChevronRight, HeartHandshake, Volume2, ShieldAlert } from 'lucide-react';
+import { MapPin, HeartHandshake, Volume2, Sparkles } from 'lucide-react';
 
 interface MainActionButtonsProps {
   onFindShelter: () => void;
-  onOpenManual: () => void;
+  onOpenManual?: () => void;
   onOpenContacts: () => void;
   onOpenSimulate: () => void;
+  onOpenAiAssist: () => void;
 }
 
 export const MainActionButtons: React.FC<MainActionButtonsProps> = ({
   onFindShelter,
-  onOpenManual,
   onOpenContacts,
-  onOpenSimulate
+  onOpenSimulate,
+  onOpenAiAssist
 }) => {
   return (
-    <div className="flex flex-col gap-2.5">
-      {/* Top Hero Card: Value Proposition */}
-      <button
-        onClick={onOpenSimulate}
-        className="w-full bg-gradient-to-r from-gray-900 to-gray-800 text-white p-4 rounded-xl flex items-center justify-between shadow-lg active:scale-98 transition-all cursor-pointer border border-amber-500/30 group overflow-hidden relative"
-      >
-        {/* Subtle background glow */}
-        <div className="absolute top-0 right-0 -mr-8 -mt-8 w-32 h-32 bg-amber-500/10 rounded-full blur-2xl pointer-events-none"></div>
-        
-        <div className="flex items-center gap-3 relative z-10">
-          <div className="w-10 h-10 bg-amber-500/20 rounded-full flex items-center justify-center">
-            <Volume2 className="w-5 h-5 text-amber-400 group-hover:scale-110 transition-transform" />
-          </div>
-          <div className="text-left flex flex-col">
-            <span className="text-[12px] font-bold text-amber-400 mb-0.5 flex items-center gap-1">
-              <ShieldAlert className="w-3 h-3" />
-              핵심 안전 기능
-            </span>
-            <span className="text-[17px] font-extrabold tracking-tight">일본 재난 속보 한국말로 들으세요</span>
-          </div>
-        </div>
-        <div className="relative z-10 bg-white/10 p-2 rounded-full">
-          <ChevronRight className="w-5 h-5 text-amber-400" />
-        </div>
-      </button>
-
-      {/* Middle Card: Find Shelter */}
+    <section aria-label="대표 안전 서비스" className="grid grid-cols-2 gap-3">
+      {/* 1. 오프라인 대피소 (High-Contrast Deep Blue) */}
       <button
         onClick={onFindShelter}
-        className="w-full min-h-[76px] pt-5 pb-2.5 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl flex flex-col items-center justify-center gap-0.5 shadow-lg active:scale-98 transition-all duration-150 cursor-pointer group relative overflow-hidden"
+        className="relative bg-[#1D4ED8] hover:bg-[#1E40AF] active:scale-[0.98] text-white rounded-2xl p-4 min-h-[136px] flex flex-col justify-between text-left shadow-md transition-transform duration-150 cursor-pointer overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2"
       >
-        <div className="absolute top-0 right-0 bg-emerald-500 text-[9px] font-black px-2 py-0.5 rounded-bl-lg tracking-widest uppercase">
-          100% OFFLINE
+        <div className="flex items-start justify-between gap-1 w-full">
+          <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+            <MapPin className="w-5 h-5 text-white" aria-hidden="true" />
+          </div>
+          <span className="text-[9.5px] font-black bg-emerald-400 text-[#091426] px-2 py-0.5 rounded-full tracking-tight whitespace-nowrap">
+            OFFLINE
+          </span>
         </div>
-        <div className="flex items-center justify-center gap-1.5 sm:gap-2">
-          <MapPin className="w-5 h-5 sm:w-6 sm:h-6 text-white fill-white/20 group-hover:scale-110 transition-transform shrink-0" />
-          <span className="text-[18px] sm:text-[20px] font-extrabold tracking-tight whitespace-nowrap break-keep">통신 끊겨도 대피소 가기</span>
+        <div className="space-y-0.5 mt-3">
+          <span className="block text-[16px] font-black tracking-tight leading-snug break-keep">
+            오프라인 대피소
+          </span>
+          <span className="block text-[11.5px] font-medium text-blue-100 leading-snug break-keep">
+            통신 끊겨도 최단 피난소
+          </span>
         </div>
-        <span className="text-[11px] font-medium text-blue-200 whitespace-nowrap">인터넷 없이도 GPS로 가까운 피난소 안내</span>
       </button>
 
-      {/* Bottom Cards: Grid Layout (50% / 50%) */}
-      <div className="grid grid-cols-2 gap-2.5">
-        {/* Left: Family Safety Ping */}
-        <button
-          onClick={onOpenContacts}
-          className="bg-red-600 hover:bg-red-700 text-white rounded-xl flex flex-col items-center justify-center p-3 shadow-md active:scale-98 transition-all cursor-pointer h-[84px]"
-        >
-          <HeartHandshake className="w-7 h-7 text-amber-300 animate-pulse mb-1" />
-          <span className="text-[15px] font-black leading-tight text-center">가족 안심 핑 전송</span>
-          <span className="text-[11px] font-bold bg-white/20 px-2 py-[2px] rounded-full mt-1.5 leading-none">무사함 알림</span>
-        </button>
+      {/* 2. 한국어 재난 속보 (High-Contrast Deep Navy + Amber) */}
+      <button
+        onClick={onOpenSimulate}
+        className="relative bg-[#0F172A] hover:bg-[#1E293B] active:scale-[0.98] text-white rounded-2xl p-4 min-h-[136px] flex flex-col justify-between text-left shadow-md transition-transform duration-150 cursor-pointer overflow-hidden border border-amber-400/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2"
+      >
+        <div className="flex items-start justify-between gap-1 w-full">
+          <div className="w-10 h-10 rounded-xl bg-amber-400/20 flex items-center justify-center shrink-0">
+            <Volume2 className="w-5 h-5 text-amber-400" aria-hidden="true" />
+          </div>
+          <span className="text-[9.5px] font-extrabold bg-amber-400/20 text-amber-300 border border-amber-400/30 px-2 py-0.5 rounded-full tracking-tight whitespace-nowrap">
+            음성 체험
+          </span>
+        </div>
+        <div className="space-y-0.5 mt-3">
+          <span className="block text-[16px] font-black tracking-tight leading-snug break-keep">
+            한국어 재난 속보
+          </span>
+          <span className="block text-[11.5px] font-medium text-slate-300 leading-snug break-keep">
+            JMA 경보·사이렌 듣기
+          </span>
+        </div>
+      </button>
 
-        {/* Right: Disaster Manual */}
-        <button
-          onClick={onOpenManual}
-          className="bg-white border-2 border-[#091426] text-[#091426] rounded-xl flex flex-col items-center justify-center p-3 active:scale-98 transition-all cursor-pointer hover:bg-gray-50 h-[84px]"
-        >
-          <BookOpen className="w-7 h-7 text-[#091426] mb-1.5" />
-          <span className="text-[15px] font-bold text-center">재난 행동 요령</span>
-        </button>
-      </div>
-    </div>
+      {/* 3. 가족 안심 핑 (Clean White Card + Crimson Accent) */}
+      <button
+        onClick={onOpenContacts}
+        className="relative bg-white hover:bg-red-50/40 active:scale-[0.98] text-[#091426] rounded-2xl p-4 min-h-[136px] flex flex-col justify-between text-left border border-gray-200/90 card-shadow transition-transform duration-150 cursor-pointer overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2"
+      >
+        <div className="absolute top-0 left-0 right-0 h-1 bg-red-600" aria-hidden="true" />
+        <div className="flex items-start justify-between gap-1 w-full pt-0.5">
+          <div className="w-10 h-10 rounded-xl bg-red-50 flex items-center justify-center shrink-0">
+            <HeartHandshake className="w-5 h-5 text-red-600" aria-hidden="true" />
+          </div>
+          <span className="text-[9.5px] font-bold bg-red-50 text-red-700 px-2 py-0.5 rounded-full whitespace-nowrap">
+            무사함 알림
+          </span>
+        </div>
+        <div className="space-y-0.5 mt-3">
+          <span className="block text-[16px] font-black tracking-tight leading-snug break-keep">
+            가족 안심 핑
+          </span>
+          <span className="block text-[11.5px] font-medium text-gray-500 leading-snug break-keep">
+            국내 가족에게 원터치 전송
+          </span>
+        </div>
+      </button>
+
+      {/* 4. AI 긴급 도우미 (Clean White Card + Amber Accent) */}
+      <button
+        onClick={onOpenAiAssist}
+        className="relative bg-white hover:bg-amber-50/40 active:scale-[0.98] text-[#091426] rounded-2xl p-4 min-h-[136px] flex flex-col justify-between text-left border border-gray-200/90 card-shadow transition-transform duration-150 cursor-pointer overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2"
+      >
+        <div className="absolute top-0 left-0 right-0 h-1 bg-amber-500" aria-hidden="true" />
+        <div className="flex items-start justify-between gap-1 w-full pt-0.5">
+          <div className="w-10 h-10 rounded-xl bg-amber-50 flex items-center justify-center shrink-0">
+            <Sparkles className="w-5 h-5 text-amber-600" aria-hidden="true" />
+          </div>
+          <span className="text-[9.5px] font-bold bg-amber-50 text-amber-800 px-2 py-0.5 rounded-full whitespace-nowrap">
+            Gemini AI
+          </span>
+        </div>
+        <div className="space-y-0.5 mt-3">
+          <span className="block text-[16px] font-black tracking-tight leading-snug break-keep">
+            AI 긴급 도우미
+          </span>
+          <span className="block text-[11.5px] font-medium text-gray-500 leading-snug break-keep">
+            대피·일본어 실시간 질문
+          </span>
+        </div>
+      </button>
+    </section>
   );
 };

@@ -494,12 +494,13 @@ export default function App() {
                   isAudioPlaying={isAudioPlaying}
                 />
 
-                {/* Primary & Secondary Action Buttons */}
+                {/* Primary 2x2 Core Service Grid */}
                 <MainActionButtons
                   onFindShelter={() => setActiveTab('map')}
                   onOpenManual={() => setActiveTab('manual')}
                   onOpenContacts={() => setShowContactsModal(true)}
                   onOpenSimulate={() => setShowMainWarningModal(true)}
+                  onOpenAiAssist={() => setShowAiModal(true)}
                 />
 
                 {/* Emergency SOS Quick Dial Bar */}
