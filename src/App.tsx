@@ -503,11 +503,13 @@ export default function App() {
                   onOpenAiAssist={() => setShowAiModal(true)}
                 />
 
-                {/* Emergency SOS Quick Dial Bar */}
-                <SosQuickDial
-                  userLocationKr={location.locationKr}
-                  userLocationJp={location.locationJp}
-                />
+                {/* Emergency SOS Quick Dial Bar: ONLY shown during active emergency alert (Option C) */}
+                {currentAlert && currentAlert.alertLevel !== 'SAFETY' && (
+                  <SosQuickDial
+                    userLocationKr={location.locationKr}
+                    userLocationJp={location.locationJp}
+                  />
+                )}
 
                 {/* Current GPS Location Footer */}
                 <LocationFooter
