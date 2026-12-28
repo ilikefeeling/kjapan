@@ -2,18 +2,32 @@
   "short_name": "KJapan",
   "name": "KJapan - 일본 여행 재난경보 & 오프라인 대피소",
   "description": "일본 여행객 전용 모국어 재난경보 & 오프라인 대피소 PWA",
-  "icons": [
-    {
-      "src": "/kjapan_app_icon.png",
-      "type": "image/png",
-      "sizes": "192x192 512x512",
-      "purpose": "any maskable"
-    }
-  ],
+  "id": "/",
   "start_url": "/",
+  "scope": "/",
   "background_color": "#091426",
   "theme_color": "#091426",
   "display": "standalone",
   "orientation": "portrait",
-  "categories": ["travel", "utilities", "safety"]
+  "categories": ["travel", "utilities", "safety"],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "maskable"
+    }
+  ]
 }

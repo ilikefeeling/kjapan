@@ -1,11 +1,12 @@
 // KJapan Service Worker - Offline-First Engine
-const CACHE_NAME = 'kjapan-v2';
+const CACHE_NAME = 'kjapan-v3';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
   '/favicon.svg',
-  '/kjapan_app_icon.png'
+  '/icon-192.png',
+  '/icon-512.png'
 ];
 
 self.addEventListener('install', (event) => {

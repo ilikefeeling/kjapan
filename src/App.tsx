@@ -22,6 +22,7 @@ import { PaymentPage } from './pages/PaymentPage';
 import { AdminDashboard } from './pages/admin/AdminDashboard';
 import { DomesticContactsModal, DomesticContact } from './components/DomesticContactsModal';
 import { LegalModal, LegalDocType } from './components/LegalModal';
+import { PwaInstallButton } from './components/PwaInstallButton';
 import { initOfflineIndexedDB } from './utils/offlineShelter';
 import { playEmergencySirenTone, stopEmergencySirenTone, speakEmergencyKoreanGuide } from './utils/audioAlert';
 import { Bell } from 'lucide-react';
@@ -520,6 +521,9 @@ export default function App() {
                   onRefreshGps={handleRefreshGps}
                   onChangeLocationPreset={handleChangeLocationPreset}
                 />
+
+                {/* PWA Mobile App Install Button */}
+                <PwaInstallButton />
 
                 {/* Legal & Emergency Disclaimer Footer */}
                 <div className="pt-2 pb-4 text-center space-y-2 border-t border-gray-200/70">
