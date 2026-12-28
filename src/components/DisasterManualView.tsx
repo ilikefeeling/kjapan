@@ -1,9 +1,15 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { BookOpen, AlertTriangle, Radio, Train, Waves, Mountain, Shield, Volume2 } from 'lucide-react';
 import { speakEmergencyKoreanGuide } from '../utils/audioAlert';
 
 export const DisasterManualView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'earthquake' | 'tsunami' | 'subway' | 'rain' | 'volcano'>('earthquake');
+
+  useEffect(() => {
+    return () => {
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    };
+  }, []);
 
   const manuals = {
     earthquake: {
@@ -127,8 +133,8 @@ export const DisasterManualView: React.FC = () => {
         </p>
       </div>
 
-      {/* Navigation Pills */}
-      <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+      {/* Navigation Pills (wrapped cleanly so all 5 categories stay visible on 390px) */}
+      <div className="flex flex-wrap gap-1.5 pb-1">
         <button
           onClick={() => setActiveTab('earthquake')}
           className={`px-3 py-2 rounded-xl text-[12px] font-bold shrink-0 flex items-center gap-1.5 cursor-pointer ${

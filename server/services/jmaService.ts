@@ -16,7 +16,37 @@ export interface TranslatedAlert {
 }
 
 let latestAlert: TranslatedAlert | null = null;
+let manualAdminAlert: { alert: TranslatedAlert; expiresAt: number } | null = null;
 let isPollingActive = false;
+let pollingTimer: ReturnType<typeof setInterval> | null = null;
+
+export function setManualAdminAlert(params: {
+  alertId: string;
+  titleKr: string;
+  bodyKr: string;
+  region: string;
+  severity: string;
+}) {
+  const alertLevel: 'SAFETY' | 'WARNING' | 'DANGER' =
+    params.severity === 'CRITICAL' ? 'DANGER' : params.severity === 'INFO' ? 'SAFETY' : 'WARNING';
+  manualAdminAlert = {
+    alert: {
+      alertId: params.alertId,
+      disasterType: 'EARTHQUAKE',
+      alertLevel,
+      locationKr: params.region === 'ALL' ? '일본 전역' : params.region,
+      intensityKr: params.severity === 'CRITICAL' ? '긴급 위험 경보' : '관리자 재난 공지',
+      pushTitle: params.titleKr,
+      pushBody: params.bodyKr,
+      actionGuideKr: [
+        '즉시 안전한 장소로 이동하고 주변 상황을 확인하세요.',
+        '앱의 오프라인 대피소 지도에서 가장 가까운 피난소를 확인하세요.'
+      ],
+      timestamp: new Date().toISOString()
+    },
+    expiresAt: Date.now() + 15 * 60 * 1000 // 15-minute active broadcast window
+  };
+}
 
 // Prefecture Japanese to Korean mapping
 const PREFECTURE_MAP_KR: Record<string, string> = {
@@ -121,11 +151,25 @@ export function startJmaPolling(intervalMs = 8000) {
   fetchLiveJmaAlert();
 
   // Periodic polling every 8s
-  setInterval(() => {
+  pollingTimer = setInterval(() => {
     fetchLiveJmaAlert();
   }, intervalMs);
 }
 
+export function stopJmaPolling() {
+  if (pollingTimer) {
+    clearInterval(pollingTimer);
+    pollingTimer = null;
+  }
+  isPollingActive = false;
+}
+
 export function getLatestJmaAlert(): TranslatedAlert | null {
+  if (manualAdminAlert && Date.now() < manualAdminAlert.expiresAt) {
+    return manualAdminAlert.alert;
+  }
+  if (manualAdminAlert && Date.now() >= manualAdminAlert.expiresAt) {
+    manualAdminAlert = null;
+  }
   return latestAlert;
 }

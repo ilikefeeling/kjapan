@@ -7,13 +7,15 @@ interface MyPassViewProps {
   onUpdatePass: (newPass: UserPass) => void;
   onTriggerTestPush: () => void;
   onLogout?: () => void;
+  onOpenPayment?: () => void;
 }
 
 export const MyPassView: React.FC<MyPassViewProps> = ({
   pass,
   onUpdatePass,
   onTriggerTestPush,
-  onLogout
+  onLogout,
+  onOpenPayment
 }) => {
   const [timeLeftStr, setTimeLeftStr] = useState<string>('');
   const [statusBadge, setStatusBadge] = useState<{ text: string; bg: string }>({ text: '', bg: '' });
@@ -29,8 +31,17 @@ export const MyPassView: React.FC<MyPassViewProps> = ({
       const arrivalTime = pass.arrivalDate ? new Date(pass.arrivalDate).getTime() : new Date(pass.passStartsAt).getTime();
       const expireTime = new Date(pass.passExpiresAt).getTime();
 
+      if (Number.isNaN(expireTime)) {
+        setTimeLeftStr('활성화된 10일 패스가 없습니다 (FREE)');
+        setStatusBadge({
+          text: '● 미결제 / 무료 모드 (FREE)',
+          bg: 'bg-gray-100 text-gray-700 border border-gray-300'
+        });
+        return;
+      }
+
       // Check if PRE_ACTIVE state (before arrival)
-      if (now < arrivalTime) {
+      if (!Number.isNaN(arrivalTime) && now < arrivalTime) {
         const diffPre = arrivalTime - now;
         const days = Math.floor(diffPre / (1000 * 60 * 60 * 24));
         const hours = Math.floor((diffPre % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
@@ -87,7 +98,11 @@ export const MyPassView: React.FC<MyPassViewProps> = ({
   };
 
   const handleRenew10DayPass = () => {
-    alert("안심하세요! 당사 서비스는 자동 결제가 없습니다.\n추가 10일 연장을 원하시면 상단 메뉴의 '$1 패스' 버튼을 눌러 안전하게 재결제를 진행하실 수 있습니다.");
+    if (onOpenPayment) {
+      onOpenPayment();
+    } else {
+      alert("추가 10일 연장을 원하시면 상단 메뉴의 '$1 패스' 버튼을 눌러 결제를 진행해 주세요.");
+    }
   };
 
   const formatDateStr = (isoStr?: string) => {

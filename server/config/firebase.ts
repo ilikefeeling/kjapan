@@ -34,30 +34,58 @@ const inMemoryStore = {
   alerts: new Map<string, any>()
 };
 
-// Default seed data for initial testing
-const now = new Date();
-const seedUser = {
-  uid: 'kakao_77492100',
-  kakaoId: '77492100',
-  email: 'traveler@kakao.com',
-  nickname: '홍길동',
-  profileImage: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80',
-  role: 'ADMIN',
-  isPremium: true,
-  premiumExpiresAt: new Date(now.getTime() + 10 * 24 * 60 * 60 * 1000).toISOString(),
-  createdAt: now.toISOString(),
-  updatedAt: now.toISOString()
-};
-inMemoryStore.users.set(seedUser.uid, seedUser);
+// Default seed data for non-production local testing only
+if (process.env.NODE_ENV !== 'production') {
+  const now = new Date();
+  const seedUser = {
+    uid: 'kakao_77492100',
+    kakaoId: '77492100',
+    email: 'traveler@kakao.com',
+    nickname: '홍길동',
+    profileImage: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80',
+    role: 'ADMIN',
+    isPremium: true,
+    premiumExpiresAt: new Date(now.getTime() + 10 * 24 * 60 * 60 * 1000).toISOString(),
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString()
+  };
+  inMemoryStore.users.set(seedUser.uid, seedUser);
+}
+
+export function isFirestoreConnected(): boolean {
+  return Boolean(db);
+}
+
+function isConfiguredAdmin(kakaoId: string | number, email?: string): boolean {
+  const adminEmails = (process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const adminKakaoIds = (process.env.ADMIN_KAKAO_IDS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (email && adminEmails.includes(email.trim().toLowerCase())) return true;
+  if (adminKakaoIds.includes(String(kakaoId))) return true;
+  return false;
+}
 
 // User DB Operations
 export async function getOrCreateUser(kakaoData: { id: string | number; nickname: string; email?: string; profileImage?: string }) {
   const uid = `kakao_${kakaoData.id}`;
+  const shouldBeAdmin = isConfiguredAdmin(kakaoData.id, kakaoData.email);
+
   if (db) {
     const userRef = db.collection('users').doc(uid);
     const doc = await userRef.get();
     if (doc.exists) {
-      return doc.data();
+      const existing = doc.data();
+      if (shouldBeAdmin && existing.role !== 'ADMIN') {
+        await userRef.update({ role: 'ADMIN', updatedAt: new Date().toISOString() });
+        return { ...existing, role: 'ADMIN' };
+      }
+      return existing;
     }
     const newUser = {
       uid,
@@ -65,7 +93,7 @@ export async function getOrCreateUser(kakaoData: { id: string | number; nickname
       email: kakaoData.email || `${kakaoData.id}@kakao.com`,
       nickname: kakaoData.nickname || '일본 여행자',
       profileImage: kakaoData.profileImage || '',
-      role: 'USER',
+      role: shouldBeAdmin ? 'ADMIN' : 'USER',
       isPremium: false,
       premiumExpiresAt: null,
       createdAt: new Date().toISOString(),
@@ -75,7 +103,12 @@ export async function getOrCreateUser(kakaoData: { id: string | number; nickname
     return newUser;
   } else {
     if (inMemoryStore.users.has(uid)) {
-      return inMemoryStore.users.get(uid);
+      const existing = inMemoryStore.users.get(uid);
+      if (shouldBeAdmin && existing.role !== 'ADMIN') {
+        existing.role = 'ADMIN';
+        existing.updatedAt = new Date().toISOString();
+      }
+      return existing;
     }
     const newUser = {
       uid,
@@ -83,7 +116,7 @@ export async function getOrCreateUser(kakaoData: { id: string | number; nickname
       email: kakaoData.email || `${kakaoData.id}@kakao.com`,
       nickname: kakaoData.nickname || '일본 여행자',
       profileImage: kakaoData.profileImage || '',
-      role: 'USER',
+      role: shouldBeAdmin ? 'ADMIN' : 'USER',
       isPremium: false,
       premiumExpiresAt: null,
       createdAt: new Date().toISOString(),
@@ -102,16 +135,27 @@ export async function getUserById(uid: string) {
   return inMemoryStore.users.get(uid) || null;
 }
 
-// 10-Day Premium License Purchase Activation
-export async function activate10DayLicense(userId: string, paypalOrderId: string, paypalPayerId: string, passStartsAt?: string, passExpiresAt?: string) {
+// 10-Day Premium License Purchase Activation (Server-enforced 10-day duration & idempotency)
+export async function activate10DayLicense(userId: string, paypalOrderId: string, paypalPayerId: string, passStartsAt?: string) {
   const now = new Date();
-  
-  // Use provided dates or default to starting now for 10 days
-  const validFrom = passStartsAt ? new Date(passStartsAt).toISOString() : now.toISOString();
-  const validUntil = passExpiresAt ? new Date(passExpiresAt).toISOString() : new Date(now.getTime() + 10 * 24 * 60 * 60 * 1000).toISOString();
+
+  // Validate passStartsAt within [now - 1 day, now + 365 days]; otherwise default to now
+  let validFromDate = now;
+  if (passStartsAt) {
+    const parsed = new Date(passStartsAt);
+    const minTime = now.getTime() - 24 * 60 * 60 * 1000;
+    const maxTime = now.getTime() + 365 * 24 * 60 * 60 * 1000;
+    if (!Number.isNaN(parsed.getTime()) && parsed.getTime() >= minTime && parsed.getTime() <= maxTime) {
+      validFromDate = parsed;
+    }
+  }
+
+  // Always enforce exactly 10 days (240 hours) server-side
+  const validFrom = validFromDate.toISOString();
+  const validUntil = new Date(validFromDate.getTime() + 10 * 24 * 60 * 60 * 1000).toISOString();
 
   const paymentRecord = {
-    paymentId: `PAY-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    paymentId: paypalOrderId,
     userId,
     paypalOrderId,
     paypalPayerId,
@@ -119,22 +163,32 @@ export async function activate10DayLicense(userId: string, paypalOrderId: string
     currency: 'USD',
     licenseDays: 10,
     status: 'COMPLETED',
-    validFrom: validFrom,
-    validUntil: validUntil,
+    validFrom,
+    validUntil,
     createdAt: now.toISOString()
   };
 
   if (db) {
-    await db.collection('payments').doc(paymentRecord.paymentId).set(paymentRecord);
-    await db.collection('users').doc(userId).update({
+    const paymentRef = db.collection('payments').doc(paypalOrderId);
+    const existing = await paymentRef.get();
+    if (existing.exists) {
+      const existingData = existing.data();
+      return { payment: existingData, expiresAt: existingData.validUntil };
+    }
+    await paymentRef.set(paymentRecord);
+    await db.collection('users').doc(userId).set({
       isPremium: true,
       premiumExpiresAt: validUntil,
       passStartsAt: validFrom,
       passType: '10_DAYS',
       updatedAt: now.toISOString()
-    });
+    }, { merge: true });
   } else {
-    inMemoryStore.payments.set(paymentRecord.paymentId, paymentRecord);
+    if (inMemoryStore.payments.has(paypalOrderId)) {
+      const existingData = inMemoryStore.payments.get(paypalOrderId);
+      return { payment: existingData, expiresAt: existingData.validUntil };
+    }
+    inMemoryStore.payments.set(paypalOrderId, paymentRecord);
     const u = inMemoryStore.users.get(userId);
     if (u) {
       u.isPremium = true;

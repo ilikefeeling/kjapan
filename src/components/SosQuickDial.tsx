@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Phone, PhoneCall, ShieldAlert, Building2, HelpCircle, Copy, Check, Volume2 } from 'lucide-react';
-import { speakEmergencyKoreanGuide } from '../utils/audioAlert';
+import { speakTextJa } from '../utils/audioAlert';
 
 interface SosQuickDialProps {
   userLocationKr: string;
@@ -18,7 +18,7 @@ export const SosQuickDial: React.FC<SosQuickDialProps> = ({
     {
       titleKr: "119 구급차 / 화재 요청",
       jpText: `助けてください。韓国人旅行者です。現在、${userLocationJp}にいます。救急車をお願いします。`,
-      romaji: "도스케테 쿠다사이. 칸코쿠진 리요코샤데스. 겐자이, 토쿄토 시부야쿠니 이마스. 큐큐샤오 오네가이시마스.",
+      romaji: `타스케테 쿠다사이. 칸코쿠진 리요코샤데스. 겐자이, ${userLocationKr}니 이마스. 큐큐샤오 오네가이시마스.`,
       meaning: "도와주세요. 한국인 여행객입니다. 현재 위치에 구급차를 보내주세요."
     },
     {
@@ -30,7 +30,7 @@ export const SosQuickDial: React.FC<SosQuickDialProps> = ({
     {
       titleKr: "경찰 110 긴급 신고",
       jpText: `緊急事態です。110番に通報してください。現在地は${userLocationJp}です。`,
-      romaji: "킨큐지타이데스. 히야쿠토오반니 츠호시테 쿠다사이. 겐자이치와 토쿄토 시부야쿠데스.",
+      romaji: `킨큐지타이데스. 히야쿠토오반니 츠호시테 쿠다사이. 겐자이치와 ${userLocationKr}데스.`,
       meaning: "긴급 상황입니다. 110번에 신고해 주세요. 현재 위치는 여기입니다."
     }
   ];
@@ -130,7 +130,8 @@ export const SosQuickDial: React.FC<SosQuickDialProps> = ({
               </div>
               <button
                 onClick={() => setShowJapanesePhrases(false)}
-                className="w-8 h-8 rounded-full bg-gray-100 text-gray-600 font-bold flex items-center justify-center hover:bg-gray-200"
+                aria-label="닫기"
+                className="w-8 h-8 rounded-full bg-gray-100 text-gray-600 font-bold flex items-center justify-center hover:bg-gray-200 cursor-pointer"
               >
                 ✕
               </button>
@@ -143,8 +144,9 @@ export const SosQuickDial: React.FC<SosQuickDialProps> = ({
                     <span className="text-[13px] font-bold text-red-600">{phrase.titleKr}</span>
                     <div className="flex gap-1.5">
                       <button
-                        onClick={() => speakEmergencyKoreanGuide(phrase.jpText)}
-                        className="px-2 py-1 bg-gray-200 hover:bg-gray-300 rounded text-[11px] font-bold text-gray-700 flex items-center gap-1"
+                        onClick={() => speakTextJa(phrase.jpText)}
+                        aria-label={`${phrase.titleKr} 일본어 발음 듣기`}
+                        className="px-2 py-1 bg-gray-200 hover:bg-gray-300 rounded text-[11px] font-bold text-gray-700 flex items-center gap-1 cursor-pointer"
                         title="일본어 발음 듣기"
                       >
                         <Volume2 className="w-3.5 h-3.5" />

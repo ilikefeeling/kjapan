@@ -61,12 +61,12 @@ export const DomesticContactsModal: React.FC<DomesticContactsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-gray-200 space-y-4 max-h-[90vh] overflow-y-auto font-sans text-gray-900">
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="국내 안심 비상 연락처 지정">
+      <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-gray-200 space-y-4 max-h-[90vh] overflow-y-auto overscroll-contain font-sans text-gray-900">
         {/* Header */}
         <div className="flex justify-between items-center border-b border-gray-100 pb-3">
           <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-xl bg-red-600 text-white flex items-center justify-center font-bold">
+            <div className="w-9 h-9 rounded-xl bg-red-600 text-white flex items-center justify-center font-bold shrink-0">
               <Heart className="w-5 h-5 fill-white" />
             </div>
             <div>
@@ -74,7 +74,7 @@ export const DomesticContactsModal: React.FC<DomesticContactsModalProps> = ({
               <p className="text-[11px] text-gray-500 font-medium">한국의 가족, 친구, 동료에게 무사함 핑 전송</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-full bg-gray-100 text-gray-600 hover:bg-gray-200">
+          <button onClick={onClose} aria-label="닫기" className="p-1.5 rounded-full bg-gray-100 text-gray-600 hover:bg-gray-200 cursor-pointer shrink-0">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -104,31 +104,42 @@ export const DomesticContactsModal: React.FC<DomesticContactsModalProps> = ({
             <span>신규 안심 수신자 추가</span>
           </h4>
 
-          <div className="grid grid-cols-3 gap-2 text-xs">
+          <div className="space-y-2 text-xs">
+            <div className="grid grid-cols-5 gap-2">
+              <input
+                type="text"
+                id="contact-name"
+                name="contactName"
+                aria-label="수신자 이름"
+                placeholder="이름 (예: 엄마)"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="col-span-3 p-2.5 bg-white rounded-lg border border-gray-300 font-medium"
+                required
+              />
+              <select
+                id="contact-relation"
+                name="contactRelation"
+                aria-label="수신자 관계"
+                value={relation}
+                onChange={(e) => setRelation(e.target.value as any)}
+                className="col-span-2 p-2.5 bg-white rounded-lg border border-gray-300 font-medium"
+              >
+                <option value="가족">가족</option>
+                <option value="친구">친구</option>
+                <option value="동료">동료</option>
+                <option value="기타">기타</option>
+              </select>
+            </div>
             <input
               type="text"
-              placeholder="이름 (예: 엄마)"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="col-span-1 p-2 rounded-lg border border-gray-300 font-medium"
-              required
-            />
-            <select
-              value={relation}
-              onChange={(e) => setRelation(e.target.value as any)}
-              className="col-span-1 p-2 rounded-lg border border-gray-300 font-medium"
-            >
-              <option value="가족">가족</option>
-              <option value="친구">친구</option>
-              <option value="동료">동료</option>
-              <option value="기타">기타</option>
-            </select>
-            <input
-              type="text"
-              placeholder="연락처/카톡ID"
+              id="contact-phone"
+              name="contactPhoneOrKakao"
+              aria-label="연락처 또는 카카오톡 ID"
+              placeholder="전화번호 또는 카카오톡 ID (예: 010-1234-5678)"
               value={phoneOrKakao}
               onChange={(e) => setPhoneOrKakao(e.target.value)}
-              className="col-span-1 p-2 rounded-lg border border-gray-300 font-medium"
+              className="w-full p-2.5 bg-white rounded-lg border border-gray-300 font-medium"
               required
             />
           </div>
@@ -178,7 +189,8 @@ export const DomesticContactsModal: React.FC<DomesticContactsModalProps> = ({
                   </button>
                   <button
                     onClick={() => handleRemoveContact(c.id)}
-                    className="p-1.5 text-gray-400 hover:text-red-600 rounded-lg hover:bg-gray-100"
+                    aria-label={`${c.name} 연락처 삭제`}
+                    className="p-1.5 text-gray-400 hover:text-red-600 rounded-lg hover:bg-gray-100 cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>

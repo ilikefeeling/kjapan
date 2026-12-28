@@ -23,7 +23,7 @@ export const JAPAN_SHELTERS_DATA: ShelterGeoJSON[] = [
     lat: 35.6635,
     lng: 139.6990,
     capacity: 1800,
-    facilities: ["내진건물", "비공식 식량", "Wi-Fi 라우터", "배리어프리"],
+    facilities: ["내진건물", "비상 식량", "Wi-Fi 라우터", "배리어프리"],
     shelterType: "EARTHQUAKE"
   },
   {
@@ -47,12 +47,12 @@ export const JAPAN_SHELTERS_DATA: ShelterGeoJSON[] = [
     lat: 35.6897,
     lng: 139.6922,
     capacity: 8000,
-    facilities: ["의료지원센터", "비상급수대", "다국어 지원원", "자가발전"],
+    facilities: ["의료지원센터", "비상급수대", "다국어 지원", "자가발전"],
     shelterType: "EARTHQUAKE"
   },
   {
     id: "shelter-tokyo-05",
-    nameKr: "긴좌 도쿄 국제 포럼 귀가곤란자 대피소",
+    nameKr: "긴자 도쿄 국제 포럼 귀가곤란자 대피소",
     nameJp: "東京国際フォーラム避難所",
     addressJp: "東京都千代田区丸の内 3-5-1",
     prefecture: "13",
@@ -84,7 +84,7 @@ export const JAPAN_SHELTERS_DATA: ShelterGeoJSON[] = [
     lat: 34.7025,
     lng: 135.4959,
     capacity: 6000,
-    facilities: ["3층 이상 쓰나미 대피", "실내 에어콘", "의료진 주둔", "비상전원"],
+    facilities: ["3층 이상 쓰나미 대피", "실내 에어컨", "의료진 주둔", "비상전원"],
     shelterType: "TSUNAMI"
   },
   {

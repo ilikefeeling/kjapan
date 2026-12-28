@@ -1,6 +1,6 @@
 {
-  "short_name": "DisasterGuard",
-  "name": "DisasterGuard JP - 일본 여행 재난경보",
+  "short_name": "KJapan",
+  "name": "KJapan - 일본 여행 재난경보 & 오프라인 대피소",
   "description": "일본 여행객 전용 모국어 재난경보 & 오프라인 대피소 PWA",
   "icons": [
     {

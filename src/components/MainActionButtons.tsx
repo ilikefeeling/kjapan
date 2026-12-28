@@ -44,16 +44,16 @@ export const MainActionButtons: React.FC<MainActionButtonsProps> = ({
       {/* Middle Card: Find Shelter */}
       <button
         onClick={onFindShelter}
-        className="w-full h-[68px] bg-blue-600 hover:bg-blue-700 text-white rounded-xl flex flex-col items-center justify-center gap-0.5 shadow-lg active:scale-98 transition-all duration-150 cursor-pointer group relative overflow-hidden"
+        className="w-full min-h-[76px] pt-5 pb-2.5 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl flex flex-col items-center justify-center gap-0.5 shadow-lg active:scale-98 transition-all duration-150 cursor-pointer group relative overflow-hidden"
       >
         <div className="absolute top-0 right-0 bg-emerald-500 text-[9px] font-black px-2 py-0.5 rounded-bl-lg tracking-widest uppercase">
           100% OFFLINE
         </div>
-        <div className="flex items-center justify-center gap-2">
-          <MapPin className="w-6 h-6 text-white fill-white/20 group-hover:scale-110 transition-transform" />
-          <span className="text-[20px] font-extrabold tracking-tight">통신 끊겨도 대피소 가기</span>
+        <div className="flex items-center justify-center gap-1.5 sm:gap-2">
+          <MapPin className="w-5 h-5 sm:w-6 sm:h-6 text-white fill-white/20 group-hover:scale-110 transition-transform shrink-0" />
+          <span className="text-[18px] sm:text-[20px] font-extrabold tracking-tight whitespace-nowrap break-keep">통신 끊겨도 대피소 가기</span>
         </div>
-        <span className="text-[11px] font-medium text-blue-200">인터넷 없이도 GPS로 가까운 피난소 안내</span>
+        <span className="text-[11px] font-medium text-blue-200 whitespace-nowrap">인터넷 없이도 GPS로 가까운 피난소 안내</span>
       </button>
 
       {/* Bottom Cards: Grid Layout (50% / 50%) */}

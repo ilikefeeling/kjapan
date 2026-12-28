@@ -6,11 +6,13 @@ import {
 
 interface AdminDashboardProps {
   onBack?: () => void;
+  onGoLogin?: () => void;
 }
 
-export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBack }) => {
+export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBack, onGoLogin }) => {
   const [loading, setLoading] = useState<boolean>(true);
   const [stats, setStats] = useState<any>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'payments' | 'alerts'>('overview');
 
   // Emergency Alert Form State
@@ -23,11 +25,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBack }) => {
   // Search state
   const [searchQuery, setSearchQuery] = useState('');
 
+  const getAuthHeaders = (): Record<string, string> => {
+    const token = localStorage.getItem('kJapanToken');
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  };
+
   const fetchStats = async () => {
     setLoading(true);
+    setAuthError(null);
     try {
-      const res = await fetch('/api/admin/dashboard');
+      const res = await fetch('/api/admin/dashboard', {
+        headers: getAuthHeaders()
+      });
       const data = await res.json();
+      if (res.status === 401 || res.status === 403) {
+        setAuthError(data.error || "관리자 권한이 필요합니다. 관리자 계정으로 로그인해 주세요.");
+        return;
+      }
       if (data.success) {
         setStats(data.stats);
       }
@@ -49,7 +63,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBack }) => {
     try {
       const res = await fetch('/api/admin/alerts', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({
           titleKr: alertTitle,
           bodyKr: alertBody,
@@ -98,6 +112,37 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBack }) => {
         </button>
       </div>
 
+      {/* Auth Lock Screen: hide all dashboard UI for non-admins */}
+      {authError ? (
+        <div className="bg-white rounded-2xl border border-gray-200 p-8 shadow-sm text-center space-y-4 max-w-md mx-auto mt-6">
+          <div className="w-16 h-16 bg-red-50 text-red-600 rounded-full mx-auto flex items-center justify-center">
+            <ShieldAlert className="w-8 h-8" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="font-black text-[18px] text-[#091426]">관리자 전용 페이지</h2>
+            <p className="text-[13px] text-gray-600 font-medium">{authError}</p>
+          </div>
+          <div className="flex flex-col gap-2 pt-2">
+            {onGoLogin && (
+              <button
+                onClick={onGoLogin}
+                className="w-full py-3 bg-[#091426] hover:bg-[#15233a] text-white font-bold rounded-xl text-[14px] cursor-pointer transition-all"
+              >
+                관리자 계정으로 로그인
+              </button>
+            )}
+            {onBack && (
+              <button
+                onClick={onBack}
+                className="w-full py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl text-[14px] cursor-pointer transition-all"
+              >
+                홈으로 돌아가기
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+      <>
       {/* Navigation Tabs */}
       <div className="flex gap-2 bg-white p-1.5 rounded-xl border border-gray-200 shadow-xs">
         <button
@@ -179,21 +224,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBack }) => {
             </div>
           </div>
 
-          {/* Quick Info Alert */}
+          {/* Live System Health Card */}
           <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-xs space-y-4">
-            <h3 className="font-black text-[22px] text-gray-800">🔥 시스템 작동 상태</h3>
-            <div className="flex flex-col gap-4 font-bold">
-              <div className="bg-blue-50 p-4 sm:p-5 rounded-lg border border-blue-100 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6 shadow-sm">
-                <span className="text-[20px] text-blue-800 whitespace-nowrap min-w-[160px]">Database</span>
-                <span className="text-[18px] text-gray-800">Firebase Cloud Firestore 연결 상태 정상</span>
+            <h3 className="font-black text-[18px] text-gray-800">🔥 실시간 시스템 작동 상태</h3>
+            <div className="flex flex-col gap-3 font-bold text-[14px]">
+              <div className="bg-blue-50 p-4 rounded-lg border border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="text-blue-800">Database (Firestore)</span>
+                <span className={stats?.systemStatus?.databaseConnected ? 'text-emerald-700' : 'text-amber-700'}>
+                  {stats?.systemStatus?.databaseConnected ? '✅ Cloud Firestore 연결 정상' : '⚠️ 인메모리 폴백 모드'}
+                </span>
               </div>
-              <div className="bg-purple-50 p-4 sm:p-5 rounded-lg border border-purple-100 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6 shadow-sm">
-                <span className="text-[20px] text-purple-800 whitespace-nowrap min-w-[160px]">PayPal Gateway</span>
-                <span className="text-[18px] text-gray-800">$1 USD 10일 라이선스 Capture 모듈 정상 연동</span>
+              <div className="bg-purple-50 p-4 rounded-lg border border-purple-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="text-purple-800">PayPal Gateway</span>
+                <span className={stats?.systemStatus?.paypalConfigured ? 'text-emerald-700' : 'text-red-600'}>
+                  {stats?.systemStatus?.paypalConfigured
+                    ? `✅ 연동 정상 (${stats?.systemStatus?.paypalMode || 'LIVE'} 모드)`
+                    : '❌ 키 미설정'}
+                </span>
               </div>
-              <div className="bg-amber-50 p-4 sm:p-5 rounded-lg border border-amber-100 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6 shadow-sm">
-                <span className="text-[20px] text-amber-800 whitespace-nowrap min-w-[160px]">Auth</span>
-                <span className="text-[18px] text-gray-800">Kakao OAuth 2.0 및 Firebase Auth 호환 연동</span>
+              <div className="bg-amber-50 p-4 rounded-lg border border-amber-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="text-amber-800">Kakao OAuth & Gemini AI</span>
+                <span className="text-gray-800">
+                  Kakao {stats?.systemStatus?.kakaoConfigured ? '✅' : '❌'} · Gemini {stats?.systemStatus?.geminiConfigured ? '✅' : '❌'}
+                </span>
+              </div>
+              <div className="bg-emerald-50 p-4 rounded-lg border border-emerald-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="text-emerald-800">JMA 실시간 파이프라인</span>
+                <span className="text-gray-800 font-mono text-[12px]">
+                  {stats?.systemStatus?.jmaLastAlertAt ? `✅ 최근 수신: ${stats.systemStatus.jmaLastAlertAt}` : '⏳ 수신 대기 중'}
+                </span>
               </div>
             </div>
           </div>
@@ -400,6 +459,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBack }) => {
             </button>
           </form>
         </div>
+      )}
+      </>
       )}
     </div>
   );

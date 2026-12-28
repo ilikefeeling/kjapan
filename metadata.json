@@ -1,6 +1,7 @@
 {
-  "name": "DisasterGuard JP",
-  "description": "일본 여행객을 위한 실시간 JMA 재난 경보, 오프라인 대피소 지도 & 긴급 SOS PWA 서비스",
-  "requestFramePermissions": ["geolocation"],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "name": "KJapan - 일본 여행 재난경보 & 오프라인 대피소",
+  "description": "일본 여행객을 위한 실시간 한국어 재난경보, 오프라인 대피소 안내 및 비상 연락망 PWA",
+  "requestFramePermissions": [
+    "geolocation"
+  ]
 }

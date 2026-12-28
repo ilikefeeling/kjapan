@@ -21,9 +21,10 @@ import { LoginPage } from './pages/LoginPage';
 import { PaymentPage } from './pages/PaymentPage';
 import { AdminDashboard } from './pages/admin/AdminDashboard';
 import { DomesticContactsModal, DomesticContact } from './components/DomesticContactsModal';
+import { LegalModal, LegalDocType } from './components/LegalModal';
 import { initOfflineIndexedDB } from './utils/offlineShelter';
 import { playEmergencySirenTone, stopEmergencySirenTone, speakEmergencyKoreanGuide } from './utils/audioAlert';
-import { Bell, ShieldCheck, Sparkles, LogIn, CreditCard } from 'lucide-react';
+import { Bell } from 'lucide-react';
 
 export default function App() {
   const [isOnline, setIsOnline] = useState<boolean>(true);
@@ -41,13 +42,27 @@ export default function App() {
   const [showAiModal, setShowAiModal] = useState<boolean>(false);
   const [showContactsModal, setShowContactsModal] = useState<boolean>(false);
   const [showMainWarningModal, setShowMainWarningModal] = useState<boolean>(false);
+  const [activeLegalDoc, setActiveLegalDoc] = useState<LegalDocType | null>(null);
   const [pushNotificationMessage, setPushNotificationMessage] = useState<string | null>(null);
 
-  // Registered Domestic Emergency Contacts
-  const [domesticContacts, setDomesticContacts] = useState<DomesticContact[]>([
-    { id: 'c1', name: '엄마', relation: '가족', phoneOrKakao: '010-1234-5678' },
-    { id: 'c2', name: '김팀장', relation: '동료', phoneOrKakao: 'kakao_team_lead' }
-  ]);
+  // Registered Domestic Emergency Contacts (persisted to localStorage)
+  const [domesticContacts, setDomesticContacts] = useState<DomesticContact[]>(() => {
+    try {
+      const saved = localStorage.getItem('kJapanContacts');
+      if (saved) return JSON.parse(saved);
+    } catch { /* ignore */ }
+    return [
+      { id: 'c1', name: '엄마', relation: '가족', phoneOrKakao: '010-1234-5678' },
+      { id: 'c2', name: '김팀장', relation: '동료', phoneOrKakao: 'kakao_team_lead' }
+    ];
+  });
+
+  const handleUpdateDomesticContacts = (updated: DomesticContact[]) => {
+    setDomesticContacts(updated);
+    try {
+      localStorage.setItem('kJapanContacts', JSON.stringify(updated));
+    } catch { /* ignore */ }
+  };
 
   // User & Firebase Account State (Load from localStorage if available)
   const [user, setUser] = useState<any>(() => {
@@ -68,23 +83,56 @@ export default function App() {
   });
 
   const [userPass, setUserPass] = useState<UserPass>({
-    id: "PASS-2026-KR-ADMIN",
+    id: "PASS-GUEST",
     provider: "kakao",
     passType: "10_DAYS",
-    purchasedAt: new Date().toISOString(),
-    passStartsAt: new Date().toISOString(),
-    passExpiresAt: new Date(Date.now() + 3650 * 24 * 60 * 60 * 1000).toISOString(),
-    status: "ACTIVE",
-    fcmPushToken: "fcm_token_admin_999",
-    userName: "sinmyung9",
-    userEmail: "ilikepeople@icloud.com",
-    passportVerified: true,
-    arrivalDate: new Date().toISOString(),
-    departureDate: new Date(Date.now() + 3650 * 24 * 60 * 60 * 1000).toISOString(),
+    purchasedAt: "",
+    passStartsAt: "",
+    passExpiresAt: "",
+    status: "EXPIRED",
+    fcmPushToken: "",
+    userName: "여행자",
+    userEmail: "",
+    passportVerified: false,
+    arrivalDate: "",
+    departureDate: "",
     arrivalAirport: "NRT (도쿄 나리타)",
     departureAirport: "NRT (도쿄 나리타)",
-    offlineMapDownloaded: true,
+    offlineMapDownloaded: false,
   });
+
+  // Sync userPass whenever user changes & verify token with server on mount
+  useEffect(() => {
+    if (user) {
+      setUserPass((prev) => ({
+        ...prev,
+        id: `PASS-${user.kakaoId || user.uid || 'USER'}`,
+        userName: user.nickname || '여행자',
+        userEmail: user.email || '',
+        passStartsAt: user.passStartsAt || user.arrivalDate || prev.passStartsAt,
+        passExpiresAt: user.premiumExpiresAt || user.passExpiresAt || '',
+        arrivalDate: user.arrivalDate || user.passStartsAt || prev.arrivalDate,
+        departureDate: user.departureDate || prev.departureDate,
+        status: user.isPremium && user.premiumExpiresAt && new Date(user.premiumExpiresAt).getTime() > Date.now()
+          ? 'ACTIVE'
+          : 'EXPIRED',
+      }));
+    }
+  }, [user]);
+
+  useEffect(() => {
+    const token = localStorage.getItem('kJapanToken');
+    if (!token) return;
+    fetch('/api/user/me', { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.user) {
+          setUser(data.user);
+          try { localStorage.setItem('kJapanUser', JSON.stringify(data.user)); } catch { /* ignore */ }
+        }
+      })
+      .catch(() => { /* offline fallback */ });
+  }, []);
 
   // Seed IndexedDB Offline Shelters
   useEffect(() => {
@@ -93,17 +141,26 @@ export default function App() {
     });
   }, []);
 
-  // Handle Kakao OAuth Redirect Callback
+  // Handle Kakao OAuth Redirect Callback (with CSRF state verification)
   const isAuthProcessing = useRef(false);
 
   useEffect(() => {
     const searchParams = new URLSearchParams(window.location.search);
     const code = searchParams.get("code");
+    const returnedState = searchParams.get("state");
     
     if (code && !isAuthProcessing.current) {
       isAuthProcessing.current = true;
+      const expectedState = sessionStorage.getItem('kakao_oauth_state');
+      sessionStorage.removeItem('kakao_oauth_state');
+      if (expectedState && returnedState !== expectedState) {
+        setPushNotificationMessage("보안 검증(OAuth state)에 실패했습니다. 다시 로그인해 주세요.");
+        setTimeout(() => setPushNotificationMessage(null), 4000);
+        window.history.replaceState({}, document.title, window.location.pathname);
+        return;
+      }
       setViewMode('main');
-      setPushNotificationMessage("카카오 서버에서 인증 중입니다...");
+      setPushNotificationMessage("카카오 서버에서 인증 중입니다…");
       
       fetch('/api/auth/kakao', {
         method: 'POST',
@@ -116,7 +173,7 @@ export default function App() {
       .then(res => res.json())
       .then(data => {
         if (data.success && data.user) {
-          handleLoginSuccess(data.user);
+          handleLoginSuccess(data.user, data.token);
         } else {
           setPushNotificationMessage("카카오 로그인 실패: " + (data.error || "알 수 없는 오류"));
           setTimeout(() => setPushNotificationMessage(null), 3000);
@@ -133,68 +190,54 @@ export default function App() {
     }
   }, []);
 
-  // Premium user check: BYPASSED FOR VIDEO RECORDING
-  const isPaidUser = true;
+  // Premium user check based on active license expiration
+  const isPaidUser = Boolean(
+    user?.isPremium &&
+    user?.premiumExpiresAt &&
+    new Date(user.premiumExpiresAt).getTime() > Date.now()
+  );
+
+  const lastAlertIdRef = useRef<string | null>(null);
 
   // Subscribe to JMA Live Realtime Pipeline API (ONLY for paid users)
   useEffect(() => {
     // Guard: Do NOT poll or deliver alerts to non-paid users
     if (!isPaidUser) {
-      // Clear any existing alert if user logs out or pass expires
       if (currentAlert) {
         setCurrentAlert(null);
       }
       return;
     }
 
+    const controller = new AbortController();
+
     const fetchJmaLive = async () => {
       try {
-        const res = await fetch('/api/jma/live');
+        const res = await fetch('/api/jma/live', { signal: controller.signal });
         const contentType = res.headers.get('content-type') || '';
 
         if (contentType.includes('application/json')) {
           const data = await res.json();
-          if (data.success && data.liveAlert) {
-            if (data.liveAlert.alertLevel !== 'SAFETY') {
+          if (data.success && data.liveAlert && data.liveAlert.alertLevel !== 'SAFETY') {
+            if (lastAlertIdRef.current !== data.liveAlert.alertId) {
+              lastAlertIdRef.current = data.liveAlert.alertId;
               setCurrentAlert(data.liveAlert);
             }
           }
-        } else {
-          // Direct JMA Open Data Feed Polling Fallback
-          const jmaRes = await fetch('https://www.jma.go.jp/bosai/quake/data/list.json');
-          if (jmaRes.ok) {
-            const data: any = await jmaRes.json();
-            if (Array.isArray(data) && data.length > 0) {
-              const recent = data[0];
-              const intensity = recent.maxi || "3";
-              const isDanger = ["5-", "5+", "6-", "6+", "7"].includes(intensity);
-              if (isDanger) {
-                setCurrentAlert({
-                  alertId: recent.eid || `JMA-${Date.now()}`,
-                  disasterType: 'EARTHQUAKE',
-                  alertLevel: 'DANGER',
-                  locationKr: '일본 관동/관서 지역',
-                  intensityKr: `진도 ${intensity}`,
-                  pushTitle: `[JMA 실시간 속보] 일본 현지 진도 ${intensity} 지진 경보`,
-                  pushBody: '강한 지진 진동 감지! 즉시 머리를 보호하고 오프라인 대피소 위치를 확인하세요.',
-                  actionGuideKr: [
-                    '머리를 방석이나 가방으로 보호하고 책상 밑으로 대피하세요.',
-                    '진동 정지 후 앱의 오프라인 지도에서 최단거리 대피소로 이동하세요.'
-                  ],
-                  timestamp: recent.at || new Date().toISOString()
-                });
-              }
-            }
-          }
         }
-      } catch (err) {
-        console.warn('JMA Live polling notice:', err);
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          console.warn('JMA Live polling notice:', err);
+        }
       }
     };
 
     fetchJmaLive();
     const interval = setInterval(fetchJmaLive, 10000);
-    return () => clearInterval(interval);
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+    };
   }, [isPaidUser]);
 
   // Play audio siren when emergency alert triggers (ONLY for paid users)
@@ -288,10 +331,13 @@ export default function App() {
     }, 8000);
   };
 
-  const handleLoginSuccess = (userData: any) => {
+  const handleLoginSuccess = (userData: any, token?: string) => {
     setUser(userData);
     try {
       localStorage.setItem('kJapanUser', JSON.stringify(userData));
+      if (token) {
+        localStorage.setItem('kJapanToken', token);
+      }
     } catch (e) {
       console.error('Failed to save user to localStorage', e);
     }
@@ -343,8 +389,29 @@ export default function App() {
 
   const handleLogout = () => {
     setUser(null);
+    setCurrentAlert(null);
+    handleStopAudio();
+    setUserPass({
+      id: "PASS-GUEST",
+      provider: "kakao",
+      passType: "10_DAYS",
+      purchasedAt: "",
+      passStartsAt: "",
+      passExpiresAt: "",
+      status: "EXPIRED",
+      fcmPushToken: "",
+      userName: "여행자",
+      userEmail: "",
+      passportVerified: false,
+      arrivalDate: "",
+      departureDate: "",
+      arrivalAirport: "NRT (도쿄 나리타)",
+      departureAirport: "NRT (도쿄 나리타)",
+      offlineMapDownloaded: false,
+    });
     try {
       localStorage.removeItem('kJapanUser');
+      localStorage.removeItem('kJapanToken');
     } catch (e) {
       console.error('Failed to remove user from localStorage', e);
     }
@@ -385,10 +452,13 @@ export default function App() {
       )}
 
       {/* Main Content Area */}
-      <main className="mt-[108px] px-4 pt-2 space-y-4 max-w-md mx-auto w-full">
+      <main className={`mt-[108px] px-4 pt-2 space-y-4 mx-auto w-full ${viewMode === 'admin' ? 'max-w-4xl' : 'max-w-md'}`}>
         {/* View Mode: Admin Dashboard */}
         {viewMode === 'admin' && (
-          <AdminDashboard onBack={() => setViewMode('main')} />
+          <AdminDashboard
+            onBack={() => setViewMode('main')}
+            onGoLogin={() => setViewMode('login')}
+          />
         )}
 
         {/* View Mode: Kakao Login */}
@@ -407,6 +477,7 @@ export default function App() {
             onBack={() => setViewMode('main')}
             onTriggerTestPush={handleTriggerTestPush}
             onGoLogin={() => setViewMode('login')}
+            onOpenLegal={(doc) => setActiveLegalDoc(doc)}
           />
         )}
 
@@ -446,6 +517,20 @@ export default function App() {
                   onRefreshGps={handleRefreshGps}
                   onChangeLocationPreset={handleChangeLocationPreset}
                 />
+
+                {/* Legal & Emergency Disclaimer Footer */}
+                <div className="pt-2 pb-4 text-center space-y-2 border-t border-gray-200/70">
+                  <p className="text-[11px] text-gray-500 leading-relaxed px-2">
+                    본 앱의 재난 속보·대피소·AI 안내는 참고용이며, 실제 재난 시 일본 기상청(JMA)·지자체·경찰(110)·소방(119)의 공식 지시를 최우선으로 따르세요.
+                  </p>
+                  <div className="flex items-center justify-center gap-3 text-[11px] font-bold text-gray-500">
+                    <button onClick={() => setActiveLegalDoc('privacy')} className="hover:text-gray-900 underline cursor-pointer">개인정보처리방침</button>
+                    <span>·</span>
+                    <button onClick={() => setActiveLegalDoc('terms')} className="hover:text-gray-900 underline cursor-pointer">이용약관/면책</button>
+                    <span>·</span>
+                    <button onClick={() => setActiveLegalDoc('refund')} className="hover:text-gray-900 underline cursor-pointer">환불정책</button>
+                  </div>
+                </div>
               </>
             )}
 
@@ -472,6 +557,7 @@ export default function App() {
                   onUpdatePass={setUserPass}
                   onTriggerTestPush={handleTriggerTestPush}
                   onLogout={handleLogout}
+                  onOpenPayment={() => setViewMode('payment')}
                 />
               ) : (
                 <div className="flex flex-col items-center justify-center pt-24 space-y-5">
@@ -540,17 +626,24 @@ export default function App() {
       {showContactsModal && (
         <DomesticContactsModal
           contacts={domesticContacts}
-          onUpdateContacts={setDomesticContacts}
+          onUpdateContacts={handleUpdateDomesticContacts}
           onSendSafetyPing={(name) => {
             setPushNotificationMessage(`[KJapan 안심 핑] ${name}님에게 "현재 안전 대피 완료" 메시지가 발송되었습니다.`);
             setTimeout(() => setPushNotificationMessage(null), 4000);
           }}
           onClose={() => setShowContactsModal(false)}
-          isPremium={Boolean(user?.isPremium && user?.premiumExpiresAt && new Date(user.premiumExpiresAt).getTime() > Date.now())}
+          isPremium={isPaidUser}
           onOpenPayment={() => {
             setShowContactsModal(false);
             setViewMode('payment');
           }}
+        />
+      )}
+
+      {activeLegalDoc && (
+        <LegalModal
+          docType={activeLegalDoc}
+          onClose={() => setActiveLegalDoc(null)}
         />
       )}
 

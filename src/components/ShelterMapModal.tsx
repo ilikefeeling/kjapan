@@ -37,36 +37,43 @@ export const ShelterMapModal: React.FC<ShelterMapModalProps> = ({
     }
     const computed = findNearestSheltersOffline(userLat, userLng, filtered, 6);
     setNearestShelters(computed);
-    if (computed.length > 0 && !selectedShelter) {
+    if (computed.length > 0 && (!selectedShelter || !computed.some(s => s.id === selectedShelter.id))) {
       setSelectedShelter(computed[0]);
     }
   }, [userLat, userLng, filterType]);
 
-  // Leaflet Map Initialization
+  // Leaflet Map Mount & Unmount Cleanup (prevents memory leaks)
   useEffect(() => {
-    if (!mapContainerRef.current) return;
+    if (!mapContainerRef.current || mapInstanceRef.current) return;
 
-    if (!mapInstanceRef.current) {
-      const map = L.map(mapContainerRef.current, {
-        center: [userLat, userLng],
-        zoom: 15,
-        zoomControl: false,
-        preferCanvas: true
-      });
+    const map = L.map(mapContainerRef.current, {
+      center: [userLat, userLng],
+      zoom: 15,
+      zoomControl: false,
+      preferCanvas: true
+    });
 
-      // Add OpenStreetMap raster tiles
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 18,
-        attribution: '&copy; OpenStreetMap & KJapan'
-      }).addTo(map);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 18,
+      attribution: '&copy; OpenStreetMap & KJapan'
+    }).addTo(map);
 
-      L.control.zoom({ position: 'topright' }).addTo(map);
-      mapInstanceRef.current = map;
-    } else {
-      mapInstanceRef.current.setView([userLat, userLng], 15);
-    }
+    L.control.zoom({ position: 'topright' }).addTo(map);
+    mapInstanceRef.current = map;
 
+    return () => {
+      map.remove();
+      mapInstanceRef.current = null;
+      markersRef.current = [];
+    };
+  }, []);
+
+  // Update Map View, Markers, and Routing Line
+  useEffect(() => {
     const map = mapInstanceRef.current;
+    if (!map) return;
+
+    map.setView([userLat, userLng], 15);
 
     // Clear old markers
     markersRef.current.forEach(m => m.remove());
@@ -85,10 +92,14 @@ export const ShelterMapModal: React.FC<ShelterMapModalProps> = ({
       iconAnchor: [15, 15]
     });
 
-    // Add User Location Marker
+    // Safe DOM node for popup (prevents DOM XSS)
+    const popupEl = document.createElement('div');
+    popupEl.className = 'font-bold text-xs';
+    popupEl.textContent = `📍 현재 위치: ${userLocationKr}`;
+
     const userMarker = L.marker([userLat, userLng], { icon: userIcon })
       .addTo(map)
-      .bindPopup(`<div class="font-bold text-xs">📍 현재 위치: ${userLocationKr}</div>`);
+      .bindPopup(popupEl);
     markersRef.current.push(userMarker);
 
     // Add Shelter Markers
@@ -135,23 +146,23 @@ export const ShelterMapModal: React.FC<ShelterMapModalProps> = ({
   return (
     <div className="space-y-4 pb-20">
       {/* Header Bar */}
-      <div className="flex justify-between items-center bg-white p-3.5 rounded-xl border border-gray-200 card-shadow">
-        <div>
-          <h2 className="font-black text-[18px] text-[#091426] flex items-center gap-1.5">
-            <Navigation className="w-5 h-5 text-red-600 fill-red-100" />
+      <div className="flex justify-between items-center gap-2 bg-white p-3.5 rounded-xl border border-gray-200 card-shadow">
+        <div className="min-w-0">
+          <h2 className="font-black text-[17px] sm:text-[18px] text-[#091426] flex items-center gap-1.5">
+            <Navigation className="w-5 h-5 text-red-600 fill-red-100 shrink-0" />
             <span>오프라인 대피소 지도</span>
           </h2>
           <p className="text-[12px] font-semibold text-gray-500">
             인터넷 끊김 시에도 로컬 IndexedDB 최단거리 알고리즘 동작
           </p>
         </div>
-        <div className="flex items-center gap-1.5">
-          <span className="text-[11px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full flex items-center gap-1">
-            <CheckCircle2 className="w-3 h-3" />
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className="text-[11px] font-bold bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-full flex items-center gap-1 whitespace-nowrap">
+            <CheckCircle2 className="w-3 h-3 shrink-0" />
             <span>오프라인 캐시됨</span>
           </span>
           {onClose && (
-            <button onClick={onClose} className="p-1.5 rounded-lg bg-gray-100 text-gray-700 font-bold">
+            <button onClick={onClose} aria-label="닫기" className="p-1.5 rounded-lg bg-gray-100 text-gray-700 font-bold cursor-pointer">
               ✕
             </button>
           )}

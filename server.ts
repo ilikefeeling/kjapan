@@ -1,37 +1,123 @@
 import express from "express";
 import path from "path";
-import fs from "fs";
+import crypto from "crypto";
 import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
-
-try {
-  fs.copyFileSync(
-    "C:\\Users\\PC2301.HOME-OFFICE\\.gemini\\antigravity-ide\\brain\\c489435f-632c-4034-9686-5534f2d45cbd\\kjapan_app_icon_v2_1785650587146.png",
-    "d:\\c-바탕화면\\disasterguard-jp\\public\\kjapan_app_icon.png"
-  );
-  console.log("✅ 앱 아이콘이 public 폴더에 성공적으로 복사되었습니다!");
-} catch(e) {
-  console.log("이미지 복사 실패:", e);
-}
 import {
   getOrCreateUser,
   getUserById,
   activate10DayLicense,
   getAdminDashboardStats,
-  createEmergencyAlert
+  createEmergencyAlert,
+  isFirestoreConnected
 } from "./server/config/firebase.js";
 import {
   startJmaPolling,
+  stopJmaPolling,
   fetchLiveJmaAlert,
-  getLatestJmaAlert
+  getLatestJmaAlert,
+  setManualAdminAlert
 } from "./server/services/jmaService.js";
 
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const IS_PROD = process.env.NODE_ENV === "production";
+const ALLOW_LOCAL_PREVIEW = process.env.ALLOW_LOCAL_PREVIEW === "true";
 
-app.use(express.json());
+// Fail-closed in production when required security secrets are missing
+if (IS_PROD && !ALLOW_LOCAL_PREVIEW) {
+  if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32) {
+    console.error("❌ [FATAL] SESSION_SECRET (32+ chars) is required in production.");
+    process.exit(1);
+  }
+  if (!process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+    console.error("❌ [FATAL] FIREBASE_SERVICE_ACCOUNT_JSON is required in production.");
+    process.exit(1);
+  }
+}
+
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString("hex");
+if (!process.env.SESSION_SECRET) {
+  console.warn("⚠️ SESSION_SECRET not set. Using ephemeral runtime secret (sessions will reset on restart).");
+}
+
+function safeEqualString(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function signSessionToken(uid: string, role: string): string {
+  const ttlMs = role === "ADMIN" ? 12 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
+  const now = Date.now();
+  const payload = Buffer.from(JSON.stringify({ uid, role, iat: now, exp: now + ttlMs })).toString("base64url");
+  const sig = crypto.createHmac("sha256", SESSION_SECRET).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+function verifySessionToken(authHeader?: string): { uid: string; role: string; exp?: number } | null {
+  if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
+  const token = authHeader.slice(7).trim();
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  const expected = crypto.createHmac("sha256", SESSION_SECRET).update(payload).digest("base64url");
+  if (!safeEqualString(sig, expected)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    if (parsed.exp && Date.now() > parsed.exp) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function requireAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const adminKey = process.env.ADMIN_API_KEY;
+  const providedKey = typeof req.headers["x-admin-key"] === "string" ? req.headers["x-admin-key"] : "";
+  if (adminKey && providedKey && safeEqualString(providedKey, adminKey)) {
+    return next();
+  }
+  const session = verifySessionToken(req.headers.authorization);
+  if (!session) {
+    return res.status(401).json({ error: "관리자 인증이 필요합니다." });
+  }
+  const user = await getUserById(session.uid);
+  if (!user || user.role !== "ADMIN") {
+    return res.status(403).json({ error: "관리자 권한이 필요합니다." });
+  }
+  (req as any).authUser = user;
+  next();
+}
+
+// Security Headers & Express Hardening
+app.disable("x-powered-by");
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(self)");
+  next();
+});
+
+app.use(express.json({ limit: "100kb" }));
+
+// Simple in-memory IP Rate Limiter for sensitive endpoints
+const rateLimitBuckets = new Map<string, { count: number; resetAt: number }>();
+function checkRateLimit(key: string, maxRequests: number, windowMs: number): boolean {
+  const now = Date.now();
+  const entry = rateLimitBuckets.get(key);
+  if (!entry || now > entry.resetAt) {
+    rateLimitBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (entry.count >= maxRequests) return false;
+  entry.count += 1;
+  return true;
+}
 
 // Start JMA Realtime Pipeline Polling
 startJmaPolling(8000);
@@ -46,14 +132,20 @@ function getGeminiClient() {
 }
 
 // API Health Check
-app.get("/api/health", (req, res) => {
-  res.json({ status: "ok", service: "KJapan Backend with JMA Realtime Pipeline, Firebase & PayPal" });
+app.get("/api/health", (_req, res) => {
+  const latest = getLatestJmaAlert();
+  res.json({
+    status: "ok",
+    service: "KJapan Backend",
+    uptimeSec: Math.floor(process.uptime()),
+    jmaLastAlertAt: latest?.timestamp || null
+  });
 });
 
 // ==========================================
 // 1. JMA (일본 기상청) Live Real-time API
 // ==========================================
-app.get("/api/jma/live", async (req, res) => {
+app.get("/api/jma/live", async (_req, res) => {
   try {
     let alert = getLatestJmaAlert();
     if (!alert) {
@@ -64,28 +156,63 @@ app.get("/api/jma/live", async (req, res) => {
       liveAlert: alert,
       source: "JMA Open Data Realtime Pipeline"
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    console.error("JMA Live API Error:", error);
+    res.status(500).json({ error: "재난 정보를 불러오는 중 오류가 발생했습니다." });
   }
 });
 
-// Server-Sent Events (SSE) Live Stream Endpoint for Realtime Push
+// Shared SSE Live Stream Pool (prevents per-connection timer DoS)
+const sseClients = new Map<express.Response, { ip: string; connectedAt: number }>();
+const MAX_SSE_CLIENTS = 500;
+const MAX_SSE_PER_IP = 3;
+const MAX_SSE_LIFETIME_MS = 30 * 60 * 1000;
+
+const sseBroadcastTimer = setInterval(() => {
+  const now = Date.now();
+  const payload = `data: ${JSON.stringify(getLatestJmaAlert())}\n\n`;
+  for (const [clientRes, meta] of sseClients.entries()) {
+    if (now - meta.connectedAt > MAX_SSE_LIFETIME_MS) {
+      try { clientRes.end(); } catch { /* ignore */ }
+      sseClients.delete(clientRes);
+      continue;
+    }
+    try {
+      clientRes.write(payload);
+    } catch {
+      sseClients.delete(clientRes);
+    }
+  }
+}, 5000);
+
 app.get("/api/jma/stream", (req, res) => {
+  const ip = req.ip || "unknown";
+  if (sseClients.size >= MAX_SSE_CLIENTS) {
+    return res.status(503).json({ error: "실시간 연결 한도를 초과했습니다." });
+  }
+  let ipCount = 0;
+  for (const meta of sseClients.values()) {
+    if (meta.ip === ip) ipCount += 1;
+  }
+  if (ipCount >= MAX_SSE_PER_IP) {
+    return res.status(429).json({ error: "동시 연결 수 제한을 초과했습니다." });
+  }
+
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
   res.setHeader("Connection", "keep-alive");
 
-  const sendAlert = () => {
-    const alert = getLatestJmaAlert();
-    res.write(`data: ${JSON.stringify(alert)}\n\n`);
-  };
+  sseClients.set(res, { ip, connectedAt: Date.now() });
+  try {
+    res.write(`data: ${JSON.stringify(getLatestJmaAlert())}\n\n`);
+  } catch {
+    sseClients.delete(res);
+    return;
+  }
 
-  sendAlert();
-  const interval = setInterval(sendAlert, 5000);
-
-  req.on("close", () => {
-    clearInterval(interval);
-  });
+  const cleanup = () => sseClients.delete(res);
+  req.on("close", cleanup);
+  res.on("error", cleanup);
 });
 
 // ==========================================
@@ -93,10 +220,13 @@ app.get("/api/jma/stream", (req, res) => {
 // ==========================================
 app.post("/api/auth/kakao", async (req, res) => {
   try {
-    const { code, mockUser } = req.body;
+    const { code, mockUser } = req.body || {};
 
-    // Fast-path / Mock Login for Sandbox testing & Instant onboarding
+    // Fast-path / Mock Login strictly disabled in production
     if (mockUser || !code) {
+      if (IS_PROD || process.env.ENABLE_MOCK_AUTH === "false") {
+        return res.status(400).json({ error: "카카오 인가 코드(code)가 필요합니다." });
+      }
       const kakaoData = mockUser || {
         id: "77492100",
         nickname: "일본여행자",
@@ -105,17 +235,26 @@ app.post("/api/auth/kakao", async (req, res) => {
       };
 
       const user = await getOrCreateUser(kakaoData);
+      const token = signSessionToken(user.uid, user.role || "USER");
       return res.json({
         success: true,
         user,
-        token: `mock_jwt_token_${user.uid}`,
-        message: "카카오 로그인 및 Firebase 데이터 연동 완료"
+        token,
+        message: "카카오 로그인 및 Firebase 데이터 연동 완료 (개발 모드)"
       });
     }
 
-    // Live Kakao OAuth Token Exchange
-    const KAKAO_CLIENT_ID = process.env.KAKAO_REST_API_KEY || "dummy_kakao_key";
-    const KAKAO_REDIRECT_URI = req.body.redirectUri || process.env.KAKAO_REDIRECT_URI || "http://localhost:3000/";
+    const KAKAO_CLIENT_ID = process.env.KAKAO_REST_API_KEY;
+    if (!KAKAO_CLIENT_ID) {
+      return res.status(500).json({ error: "서버 카카오 로그인 설정이 완료되지 않았습니다." });
+    }
+    // Never trust arbitrary client redirectUri in production
+    const KAKAO_REDIRECT_URI = IS_PROD
+      ? (process.env.KAKAO_REDIRECT_URI || "")
+      : (req.body.redirectUri || process.env.KAKAO_REDIRECT_URI || "http://localhost:3000/");
+    if (!KAKAO_REDIRECT_URI) {
+      return res.status(500).json({ error: "KAKAO_REDIRECT_URI가 설정되지 않았습니다." });
+    }
 
     const tokenResponse = await fetch("https://kauth.kakao.com/oauth/token", {
       method: "POST",
@@ -124,21 +263,24 @@ app.post("/api/auth/kakao", async (req, res) => {
         grant_type: "authorization_code",
         client_id: KAKAO_CLIENT_ID,
         redirect_uri: KAKAO_REDIRECT_URI,
-        code
+        code: String(code)
       })
     });
 
     const tokenData: any = await tokenResponse.json();
-    if (tokenData.error) {
+    if (!tokenResponse.ok || tokenData.error || !tokenData.access_token) {
       console.error("Kakao Token API Error:", tokenData);
-      return res.status(400).json({ error: tokenData.error_description || "Kakao token error" });
+      return res.status(400).json({ error: "카카오 토큰 교환에 실패했습니다." });
     }
 
-    // Get Kakao User Profile
     const profileResponse = await fetch("https://kapi.kakao.com/v2/user/me", {
       headers: { Authorization: `Bearer ${tokenData.access_token}` }
     });
     const profile: any = await profileResponse.json();
+    if (!profileResponse.ok || !profile?.id) {
+      console.error("Kakao Profile API Error:", profile);
+      return res.status(401).json({ error: "카카오 프로필 조회에 실패했습니다." });
+    }
 
     const kakaoData = {
       id: profile.id,
@@ -148,18 +290,24 @@ app.post("/api/auth/kakao", async (req, res) => {
     };
 
     const user = await getOrCreateUser(kakaoData);
-    res.json({ success: true, user, token: tokenData.access_token });
-  } catch (error: any) {
+    const token = signSessionToken(user.uid, user.role || "USER");
+    res.json({ success: true, user, token });
+  } catch (error) {
     console.error("Kakao Auth Error:", error);
-    res.status(500).json({ error: error.message || "Kakao Auth Failed" });
+    res.status(500).json({ error: "로그인 처리 중 오류가 발생했습니다." });
   }
 });
 
 // User Info Check API
 app.get("/api/user/me", async (req, res) => {
-  const authHeader = req.headers.authorization;
-  const uid = authHeader ? authHeader.replace("Bearer ", "") : "kakao_77492100";
-  const user = await getUserById(uid);
+  const session = verifySessionToken(req.headers.authorization);
+  if (!session) {
+    return res.status(401).json({ error: "인증 토큰이 유효하지 않습니다." });
+  }
+  const user = await getUserById(session.uid);
+  if (!user) {
+    return res.status(404).json({ error: "사용자를 찾을 수 없습니다." });
+  }
   res.json({ user });
 });
 
@@ -167,15 +315,16 @@ app.get("/api/user/me", async (req, res) => {
 // 3. PayPal $1.00 USD 10-Day License Payment API
 // ==========================================
 const PAYPAL_API_BASE = process.env.PAYPAL_API_BASE || "https://api-m.sandbox.paypal.com";
+const PAYPAL_ORDER_ID_REGEX = /^[A-Z0-9]{10,32}$/;
 
 async function generatePayPalAccessToken() {
   const clientId = process.env.PAYPAL_CLIENT_ID;
   const clientSecret = process.env.PAYPAL_CLIENT_SECRET;
-  
+
   if (!clientId || !clientSecret) {
     throw new Error("PayPal Client ID or Secret is not configured.");
   }
-  
+
   const auth = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
   const response = await fetch(`${PAYPAL_API_BASE}/v1/oauth2/token`, {
     method: "POST",
@@ -185,18 +334,24 @@ async function generatePayPalAccessToken() {
     },
     body: "grant_type=client_credentials",
   });
-  
+
   const data: any = await response.json();
-  if (data.error) {
-    throw new Error(`PayPal Auth Error: ${data.error_description}`);
+  if (!response.ok || data.error || !data.access_token) {
+    throw new Error(`PayPal Auth Error: ${data.error_description || response.status}`);
   }
   return data.access_token;
 }
 
 app.post("/api/payments/paypal/create-order", async (req, res) => {
   try {
+    const session = verifySessionToken(req.headers.authorization);
+    if (IS_PROD && !session) {
+      return res.status(401).json({ error: "결제를 진행하려면 먼저 로그인해 주세요." });
+    }
+
     const accessToken = await generatePayPalAccessToken();
-    const { amount = "1.00", currency = "USD" } = req.body;
+    const amount = "1.00";
+    const currency = "USD";
 
     const response = await fetch(`${PAYPAL_API_BASE}/v2/checkout/orders`, {
       method: "POST",
@@ -219,25 +374,34 @@ app.post("/api/payments/paypal/create-order", async (req, res) => {
     });
 
     const data: any = await response.json();
-    if (data.error || !data.id) {
-      throw new Error(data.message || "Failed to create PayPal order.");
+    if (!response.ok || data.error || !data.id) {
+      console.error("PayPal Create Order Response Error:", data);
+      return res.status(502).json({ error: "PayPal 주문 생성에 실패했습니다." });
     }
 
     res.json({ orderID: data.id });
-  } catch (error: any) {
+  } catch (error) {
     console.error("PayPal Create Order Error:", error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: "결제 주문 생성 중 오류가 발생했습니다." });
   }
 });
 
 app.post("/api/payments/paypal/capture-order", async (req, res) => {
   try {
-    const { orderID, userId, passStartsAt, passExpiresAt } = req.body;
-    const targetUserId = userId || "kakao_77492100";
+    const { orderID, userId, passStartsAt } = req.body || {};
+    if (!orderID || typeof orderID !== "string" || !PAYPAL_ORDER_ID_REGEX.test(orderID)) {
+      return res.status(400).json({ error: "유효하지 않은 PayPal orderID 형식입니다." });
+    }
+
+    const session = verifySessionToken(req.headers.authorization);
+    const targetUserId = session?.uid || (!IS_PROD ? userId : null);
+    if (!targetUserId) {
+      return res.status(401).json({ error: "결제 승인을 위해 로그인이 필요합니다." });
+    }
 
     const accessToken = await generatePayPalAccessToken();
 
-    const response = await fetch(`${PAYPAL_API_BASE}/v2/checkout/orders/${orderID}/capture`, {
+    const response = await fetch(`${PAYPAL_API_BASE}/v2/checkout/orders/${encodeURIComponent(orderID)}/capture`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -246,60 +410,82 @@ app.post("/api/payments/paypal/capture-order", async (req, res) => {
     });
 
     const data: any = await response.json();
-
-    if (data.status === "COMPLETED") {
-      const payerID = data.payer?.payer_id || "UNKNOWN_PAYER";
-      
-      const result = await activate10DayLicense(
-        targetUserId,
-        orderID,
-        payerID,
-        passStartsAt,
-        passExpiresAt
-      );
-
-      console.log(`💳 PayPal License Activated for User: ${targetUserId}`);
-      console.log(`📅 Valid from: ${result.payment.validFrom} to: ${result.expiresAt}`);
-
-      res.json({
-        success: true,
-        message: "결제가 완료되었습니다. 10일간 프리미엄 라이선스가 적용됩니다.",
-        payment: result.payment,
-        expiresAt: result.expiresAt
-      });
-    } else {
-      throw new Error(`결제가 승인되지 않았습니다. 현재 상태: ${data.status}`);
+    if (!response.ok || data.status !== "COMPLETED") {
+      console.error("PayPal Capture Rejected:", data);
+      return res.status(400).json({ error: "결제가 승인되지 않았습니다." });
     }
-  } catch (error: any) {
+
+    // Verify captured amount and currency match $1.00 USD
+    const captureAmount = data?.purchase_units?.[0]?.payments?.captures?.[0]?.amount;
+    if (!captureAmount || captureAmount.currency_code !== "USD" || Number(captureAmount.value) < 1.0) {
+      console.error("PayPal Capture Amount Mismatch:", captureAmount);
+      return res.status(400).json({ error: "결제 금액 검증에 실패했습니다." });
+    }
+
+    const payerID = data.payer?.payer_id || "UNKNOWN_PAYER";
+    const result = await activate10DayLicense(targetUserId, orderID, payerID, passStartsAt);
+
+    console.log(`💳 PayPal License Activated for User: ${targetUserId}`);
+    res.json({
+      success: true,
+      message: "결제가 완료되었습니다. 10일간 프리미엄 라이선스가 적용됩니다.",
+      payment: result.payment,
+      expiresAt: result.expiresAt
+    });
+  } catch (error) {
     console.error("PayPal Capture Error:", error);
-    res.status(500).json({ error: error.message || "Payment Capture Failed" });
+    res.status(500).json({ error: "결제 승인 처리 중 오류가 발생했습니다." });
   }
 });
 
 // ==========================================
 // 4. Admin Dashboard & Operations API (/admin)
 // ==========================================
-app.get("/api/admin/dashboard", async (req, res) => {
+app.get("/api/admin/dashboard", requireAdmin, async (_req, res) => {
   try {
     const stats = await getAdminDashboardStats();
-    res.json({ success: true, stats });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    const latestJma = getLatestJmaAlert();
+    res.json({
+      success: true,
+      stats: {
+        ...stats,
+        systemStatus: {
+          databaseConnected: isFirestoreConnected(),
+          paypalConfigured: Boolean(process.env.PAYPAL_CLIENT_ID && process.env.PAYPAL_CLIENT_SECRET),
+          paypalMode: (process.env.PAYPAL_API_BASE || "").includes("sandbox") ? "SANDBOX" : "LIVE",
+          kakaoConfigured: Boolean(process.env.KAKAO_REST_API_KEY),
+          geminiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY"),
+          jmaLastAlertAt: latestJma?.timestamp || null
+        }
+      }
+    });
+  } catch (error) {
+    console.error("Admin Dashboard Error:", error);
+    res.status(500).json({ error: "관리자 통계 조회에 실패했습니다." });
   }
 });
 
-app.post("/api/admin/alerts", async (req, res) => {
+app.post("/api/admin/alerts", requireAdmin, async (req, res) => {
   try {
-    const { adminId, titleKr, bodyKr, region, severity } = req.body;
-    const alert = await createEmergencyAlert(adminId || "admin_kakao", {
-      titleKr: titleKr || "도쿄 긴급 재난 공지",
-      bodyKr: bodyKr || "대피소 위치를 다시 점검하세요.",
-      region: region || "TOKYO",
-      severity: severity || "WARNING"
+    const { titleKr, bodyKr, region, severity } = req.body || {};
+    const authUser = (req as any).authUser;
+    const alert = await createEmergencyAlert(authUser?.uid || "admin_kakao", {
+      titleKr: String(titleKr || "도쿄 긴급 재난 공지").slice(0, 120),
+      bodyKr: String(bodyKr || "대피소 위치를 다시 점검하세요.").slice(0, 500),
+      region: String(region || "TOKYO").slice(0, 32),
+      severity: String(severity || "WARNING").slice(0, 16)
     });
-    res.json({ success: true, alert, message: "긴급 푸시 알림이 발송되었습니다." });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    setManualAdminAlert({
+      alertId: alert.alertId,
+      titleKr: alert.titleKr,
+      bodyKr: alert.bodyKr,
+      region: alert.region,
+      severity: alert.severity
+    });
+    res.json({ success: true, alert, message: "긴급 공지가 실시간 브로드캐스트(15분) 및 저장되었습니다." });
+  } catch (error) {
+    console.error("Admin Alert Error:", error);
+    res.status(500).json({ error: "긴급 알림 발송에 실패했습니다." });
   }
 });
 
@@ -308,45 +494,58 @@ app.post("/api/admin/alerts", async (req, res) => {
 // ==========================================
 app.post("/api/disaster-assist", async (req, res) => {
   try {
-    const { prompt, alertContext } = req.body;
-    if (!prompt) {
-      return res.status(400).json({ error: "Prompt is required" });
+    const ip = req.ip || "unknown";
+    if (!checkRateLimit(`ai:${ip}`, 5, 60 * 1000)) {
+      return res.status(429).json({ error: "요청이 너무 많습니다. 1분 후 다시 시도해 주세요." });
     }
+
+    const { prompt } = req.body || {};
+    if (typeof prompt !== "string" || !prompt.trim()) {
+      return res.status(400).json({ error: "질문 내용을 입력해 주세요." });
+    }
+    const sanitizedPrompt = prompt.trim().slice(0, 500);
 
     const ai = getGeminiClient();
     if (!ai) {
       return res.json({
-        reply: "Currently operating in Offline Rule-Based Mode. Please follow standard JMA guidelines: In case of earthquake, take cover under a desk, protect your head, and proceed to the nearest offline shelter listed in the app.",
+        reply: "현재 오프라인 규칙 기반 모드로 동작 중입니다. 지진 발생 시 즉시 책상 밑으로 몸을 숨겨 머리를 보호하고, 진동이 멈춘 뒤 앱의 오프라인 대피소 지도를 따라 이동하세요.",
         offlineMode: true
       });
     }
 
+    // Use server-trusted JMA context instead of untrusted client alertContext
+    const serverAlertContext = getLatestJmaAlert() || "Normal Safety State";
     const systemInstruction = `You are KJapan AI Assistant, a specialized emergency responder for Korean travelers in Japan.
 Answer questions concisely in clear Korean. Focus on immediate safety, Japanese local emergency terminology, subway/train evacuation rules, and essential Japanese emergency phrases with Korean pronunciation guidance.
-Current Alert Context: ${JSON.stringify(alertContext || "Normal Safety State")}`;
+Current Verified JMA Context: ${JSON.stringify(serverAlertContext)}`;
 
     const response = await ai.models.generateContent({
       model: "gemini-2.5-flash",
-      contents: prompt,
+      contents: sanitizedPrompt,
       config: {
         systemInstruction,
         temperature: 0.2,
+        maxOutputTokens: 512,
       }
     });
 
     res.json({ reply: response.text, offlineMode: false });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Gemini API Error:", error);
     res.json({
       reply: "재난 긴급 상황 안내: 지진/쓰나미 발생 시 즉시 머리를 보호하고 고지대나 오프라인 대피소로 이동하세요.",
-      error: error.message,
       offlineMode: true
     });
   }
 });
 
+// Return 404 JSON for unknown /api/* endpoints before SPA fallback
+app.all("/api/*", (_req, res) => {
+  res.status(404).json({ error: "API endpoint not found" });
+});
+
 async function start() {
-  if (process.env.NODE_ENV !== "production") {
+  if (!IS_PROD) {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -355,15 +554,44 @@ async function start() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
-    app.get("*", (req, res) => {
+    app.use(
+      express.static(distPath, {
+        setHeaders(res, filePath) {
+          if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+          } else if (
+            filePath.endsWith("index.html") ||
+            filePath.endsWith("sw.js") ||
+            filePath.endsWith("manifest.json")
+          ) {
+            res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+          }
+        }
+      })
+    );
+    app.get("*", (_req, res) => {
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
 
-  app.listen(Number(PORT), "0.0.0.0", () => {
+  const server = app.listen(Number(PORT), "0.0.0.0", () => {
     console.log(`KJapan Server with JMA Pipeline running on http://0.0.0.0:${PORT}`);
   });
+
+  const shutdown = () => {
+    console.log("Shutting down KJapan server gracefully...");
+    clearInterval(sseBroadcastTimer);
+    stopJmaPolling();
+    for (const clientRes of sseClients.keys()) {
+      try { clientRes.end(); } catch { /* ignore */ }
+    }
+    sseClients.clear();
+    server.close(() => process.exit(0));
+  };
+
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
 }
 
 start();

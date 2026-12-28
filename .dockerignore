@@ -1,0 +1,13 @@
+node_modules
+.env
+.env.*
+!.env.example
+.git
+kjapan-promo-video
+disaster-ui-template.html
+siren-exporter.html
+generate-wav.js
+disaster_siren.wav
+kjapan.png
+*.log
+

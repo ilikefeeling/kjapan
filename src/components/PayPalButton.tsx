@@ -23,10 +23,14 @@ export const PayPalButton: React.FC<PayPalButtonProps> = ({ userId, passStartsAt
 
   const createOrder = async () => {
     try {
+      const token = localStorage.getItem('kJapanToken');
       const orderRes = await fetch('/api/payments/paypal/create-order', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId, amount: "1", currency: "USD" })
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ userId, amount: "1.00", currency: "USD" })
       });
       const orderData = await orderRes.json();
       if (orderData.orderID) {
@@ -42,9 +46,13 @@ export const PayPalButton: React.FC<PayPalButtonProps> = ({ userId, passStartsAt
   const onApprove = async (data: any, actions: any) => {
     setLoading(true);
     try {
+      const token = localStorage.getItem('kJapanToken');
       const captureRes = await fetch('/api/payments/paypal/capture-order', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({
           orderID: data.orderID,
           userId,

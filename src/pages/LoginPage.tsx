@@ -2,37 +2,47 @@ import React, { useState } from 'react';
 import { MessageCircle, ShieldCheck, CheckCircle2, ArrowRight, User } from 'lucide-react';
 
 interface LoginPageProps {
-  onLoginSuccess: (userData: any) => void;
+  onLoginSuccess: (userData: any, token?: string) => void;
   onClose?: () => void;
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onClose }) => {
   const [loading, setLoading] = useState(false);
 
-  // URL에 ?admin=true 가 있을 때만 관리자(테스트) 로그인 버튼 표시
-  const isAdminMode = window.location.search.includes('admin=true');
+  // 개발 환경(DEV)에서 ?admin=true 일 때만 테스트 로그인 버튼 표시 (프로덕션 완전 차단)
+  const isAdminMode = Boolean((import.meta as any).env?.DEV) && window.location.search.includes('admin=true');
 
   const handleKakaoLogin = async (type: 'real' | 'mock_admin') => {
     if (type === 'real') {
-      // 실제 카카오 OAuth 2.0 리다이렉트 (일반 사용자 및 실제 카카오 계정 연동용)
-      const KAKAO_CLIENT_ID = "3c8d45aa1143c9b29875812ad721d97f";
+      const KAKAO_CLIENT_ID = (import.meta as any).env?.VITE_KAKAO_CLIENT_ID || "";
+      if (!KAKAO_CLIENT_ID) {
+        alert("카카오 로그인 환경변수(VITE_KAKAO_CLIENT_ID)가 설정되지 않았습니다.");
+        return;
+      }
       const KAKAO_REDIRECT_URI = window.location.origin + "/";
-      const kakaoAuthUrl = `https://kauth.kakao.com/oauth/authorize?client_id=${KAKAO_CLIENT_ID}&redirect_uri=${KAKAO_REDIRECT_URI}&response_type=code`;
+      const oauthState = Math.random().toString(36).slice(2) + Date.now().toString(36);
+      try {
+        sessionStorage.setItem('kakao_oauth_state', oauthState);
+      } catch { /* ignore */ }
+      const kakaoAuthUrl = `https://kauth.kakao.com/oauth/authorize?client_id=${encodeURIComponent(KAKAO_CLIENT_ID)}&redirect_uri=${encodeURIComponent(KAKAO_REDIRECT_URI)}&response_type=code&state=${encodeURIComponent(oauthState)}`;
       window.location.href = kakaoAuthUrl;
       return;
     }
 
-    // 관리자(테스트) 모드 (Mock)
+    if (!(import.meta as any).env?.DEV) return;
+
+    // 개발 환경 전용 테스트 로그인 (서버 인증 성공 시에만 로그인 허용)
     setLoading(true);
     const mockUser = {
+      id: 'admin_999',
       uid: 'kakao_admin_999',
       kakaoId: 'admin_999',
       nickname: '시스템 관리자',
-      email: 'admin@disasterguard.jp',
+      email: 'admin@kjapan.site',
       profileImage: 'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=100&q=80',
       role: 'ADMIN',
       isPremium: true,
-      premiumExpiresAt: '2099-12-31T23:59:59.000Z'
+      premiumExpiresAt: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString()
     };
 
     try {
@@ -44,10 +54,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onClose })
 
       const data = await res.json();
       setLoading(false);
-      onLoginSuccess(data?.user || mockUser);
-    } catch (err) {
+      if (res.ok && data?.success && data?.user) {
+        onLoginSuccess(data.user, data.token);
+      } else {
+        alert(data?.error || '개발자 테스트 로그인이 비활성화되어 있습니다.');
+      }
+    } catch {
       setLoading(false);
-      onLoginSuccess(mockUser);
+      alert('서버와 통신할 수 없습니다.');
     }
   };
 

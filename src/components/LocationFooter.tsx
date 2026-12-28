@@ -36,23 +36,20 @@ export const LocationFooter: React.FC<LocationFooterProps> = ({
 
     let mounted = true;
     
-    // Load three.js then globe.gl
-    Promise.all([
-      loadScript('https://unpkg.com/three@0.147.0/build/three.min.js'),
-    ]).then(() => {
-      return loadScript('https://unpkg.com/globe.gl@2.28.0/dist/globe.gl.min.js');
-    }).then(() => {
+    // Load globe.gl only (already bundles Three.js — avoids duplicate Three.js warning)
+    loadScript('https://unpkg.com/globe.gl@2.28.0/dist/globe.gl.min.js')
+      .then(() => {
       if (!mounted || !containerRef.current) return;
       
       const Globe = (window as any).Globe;
       if (!Globe) return;
       
       if (!globeInstanceRef.current) {
-        // Initialize vanilla Globe
+        // Initialize vanilla Globe with HTTPS textures
         const myGlobe = Globe()(containerRef.current)
-          .globeImageUrl('//unpkg.com/three-globe/example/img/earth-blue-marble.jpg')
-          .bumpImageUrl('//unpkg.com/three-globe/example/img/earth-topology.png')
-          .backgroundImageUrl('//unpkg.com/three-globe/example/img/night-sky.png')
+          .globeImageUrl('https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg')
+          .bumpImageUrl('https://unpkg.com/three-globe/example/img/earth-topology.png')
+          .backgroundImageUrl('https://unpkg.com/three-globe/example/img/night-sky.png')
           .pointLat('lat')
           .pointLng('lng')
           .pointColor('color')
@@ -83,6 +80,8 @@ export const LocationFooter: React.FC<LocationFooterProps> = ({
       myGlobe.pointOfView({ lat, lng, altitude: 0.8 }, 1200);
       myGlobe.controls().autoRotate = true;
       myGlobe.controls().autoRotateSpeed = 0.5;
+    }).catch(() => {
+      // Gracefully operate in offline mode without crashing 3D Globe
     });
 
     return () => {
@@ -90,6 +89,9 @@ export const LocationFooter: React.FC<LocationFooterProps> = ({
       if (globeInstanceRef.current) {
         const obs = (globeInstanceRef.current as any).__resizeObserver;
         if (obs) obs.disconnect();
+        if (typeof globeInstanceRef.current._destructor === 'function') {
+          globeInstanceRef.current._destructor();
+        }
         if (containerRef.current) {
           containerRef.current.innerHTML = '';
         }

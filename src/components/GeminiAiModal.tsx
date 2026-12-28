@@ -36,6 +36,9 @@ export const GeminiAiModal: React.FC<GeminiAiModalProps> = ({ onClose, currentAl
       });
 
       const data = await res.json();
+      if (!res.ok || !data?.reply) {
+        throw new Error(data?.error || 'AI 응답을 가져오지 못했습니다.');
+      }
       setMessages(prev => [...prev, { sender: 'ai', text: data.reply }]);
     } catch (err) {
       console.error(err);
@@ -71,10 +74,13 @@ export const GeminiAiModal: React.FC<GeminiAiModalProps> = ({ onClose, currentAl
               <p className="text-[11px] text-gray-500">Google Gemini 2.5 Flash 연동</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-full bg-gray-100 text-gray-600 hover:bg-gray-200">
+          <button onClick={onClose} aria-label="닫기" className="p-1.5 rounded-full bg-gray-100 text-gray-600 hover:bg-gray-200 cursor-pointer">
             <X className="w-5 h-5" />
           </button>
         </div>
+        <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-2">
+          ⚠️ AI 안내는 참고용이며, 실제 재난 시 현지 공식 대피 지시를 최우선으로 따르세요.
+        </p>
 
         {/* Chat History */}
         <div className="flex-1 overflow-y-auto p-2 space-y-3 my-2">
@@ -132,16 +138,20 @@ export const GeminiAiModal: React.FC<GeminiAiModalProps> = ({ onClose, currentAl
         <div className="flex gap-2 pt-2 border-t border-gray-100">
           <input
             type="text"
+            id="ai-prompt-input"
+            name="prompt"
+            aria-label="재난 관련 질문 입력"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-            placeholder="질문을 입력하세요..."
+            onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && handleSend()}
+            placeholder="질문을 입력하세요…"
             className="flex-1 bg-gray-100 border border-gray-200 rounded-xl px-3.5 py-2.5 text-[14px] text-gray-900 focus:outline-none focus:border-[#091426]"
           />
           <button
             onClick={handleSend}
+            aria-label="질문 전송"
             disabled={loading || !input.trim()}
-            className="bg-[#091426] text-white p-3 rounded-xl hover:bg-[#15233a] disabled:opacity-50"
+            className="bg-[#091426] text-white p-3 rounded-xl hover:bg-[#15233a] disabled:opacity-50 cursor-pointer"
           >
             <Send className="w-4 h-4" />
           </button>

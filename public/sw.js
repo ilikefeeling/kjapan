@@ -1,11 +1,11 @@
-// DisasterGuard JP Service Worker - Offline-First Engine
-const CACHE_NAME = 'disasterguard-v1';
+// KJapan Service Worker - Offline-First Engine
+const CACHE_NAME = 'kjapan-v2';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/src/main.tsx',
-  '/src/index.css'
+  '/favicon.svg',
+  '/kjapan_app_icon.png'
 ];
 
 self.addEventListener('install', (event) => {
@@ -35,6 +35,9 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+  // Only handle GET requests
+  if (event.request.method !== 'GET') return;
+
   // Navigation fallback for SPA or API offline responses
   if (event.request.mode === 'navigate') {
     event.respondWith(
@@ -45,31 +48,43 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache First for static resources, Network First with Cache Fallback for APIs
+  // Network First for APIs with offline fallback
+  if (event.request.url.includes('/api/')) {
+    event.respondWith(
+      fetch(event.request).catch(() => {
+        return new Response(
+          JSON.stringify({
+            offline: true,
+            message: '현재 오프라인 상태입니다. 로컬 저장된 데이터로 동작 중입니다.',
+            timestamp: new Date().toISOString()
+          }),
+          { headers: { 'Content-Type': 'application/json' } }
+        );
+      })
+    );
+    return;
+  }
+
+  // Cache First for static resources, updating cache in background
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       if (cachedResponse) {
-        // Fetch in background to update cache
-        fetch(event.request).then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, networkResponse));
-          }
-        }).catch(() => {/* Offline mode active */});
+        fetch(event.request)
+          .then((networkResponse) => {
+            if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, networkResponse));
+            }
+          })
+          .catch(() => {/* Offline mode active */});
         return cachedResponse;
       }
 
-      return fetch(event.request).catch(() => {
-        // Return custom offline JSON response if API call fails
-        if (event.request.url.includes('/api/')) {
-          return new Response(
-            JSON.stringify({
-              offline: true,
-              message: '현재 오프라인 상태입니다. 로컬 저장된 데이터로 동작 중입니다.',
-              timestamp: new Date().toISOString()
-            }),
-            { headers: { 'Content-Type': 'application/json' } }
-          );
+      return fetch(event.request).then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+          const clone = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
         }
+        return networkResponse;
       });
     })
   );
@@ -77,7 +92,7 @@ self.addEventListener('fetch', (event) => {
 
 // Web Push Event Listener
 self.addEventListener('push', (event) => {
-  let data = { title: 'DisasterGuard JP 긴급 알림', body: '일본 지역 긴급 재난 정보가 업데이트되었습니다.' };
+  let data = { title: 'KJapan 긴급 재난 알림', body: '일본 지역 긴급 재난 정보가 업데이트되었습니다.' };
   if (event.data) {
     try {
       data = event.data.json();
@@ -88,8 +103,8 @@ self.addEventListener('push', (event) => {
 
   const options = {
     body: data.body,
-    icon: '/icon-192.png',
-    badge: '/icon-192.png',
+    icon: '/kjapan_app_icon.png',
+    badge: '/kjapan_app_icon.png',
     vibrate: [300, 100, 300, 100, 500],
     tag: 'jma-disaster-alert',
     renotify: true,

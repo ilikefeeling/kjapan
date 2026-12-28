@@ -1,20 +1,22 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# KJapan — 일본 여행 실시간 한국어 재난경보 & 오프라인 대피소 PWA
 
-# Run and deploy your AI Studio app
+일본 여행객을 위한 실시간 일본 기상청(JMA) 재난 속보 한국어 번역·음성 안내, 오프라인 대피소 지도(Leaflet + IndexedDB), 일본어 응급 회화, AI 긴급 재난 도우미(Gemini 2.5 Flash), 10일 안전 여행 패스(PayPal \$1 USD) 웹앱입니다.
 
-This contains everything you need to run your app locally.
+## 기술 스택
+- **Frontend**: React 19, TypeScript, Vite 6, Tailwind CSS 4, Leaflet, PWA Service Worker (`public/sw.js`)
+- **Backend**: Node.js 22, Express 4, Firebase Admin SDK (Cloud Firestore), Google Gemini API, PayPal Orders v2 API, Kakao OAuth 2.0
+- **Deploy**: Google Cloud Run (`asia-northeast1` Tokyo), `Dockerfile`
 
-View your app in AI Studio: https://ai.studio/apps/a0d04aea-a6c0-46ad-95fc-c73730d95d35
+## 로컬 실행
+```bash
+npm install
+cp .env.example .env   # 실제 키 입력
+npm run dev            # 개발 서버 (http://localhost:3000)
+```
 
-## Run Locally
-
-**Prerequisites:**  Node.js
-
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+## 프로덕션 빌드 및 실행
+```bash
+npm run lint           # TypeScript 타입 검사
+npm run build          # dist/ (프론트) + dist-server/server.cjs (백엔드)
+npm start              # 프로덕션 서버 기동
+```

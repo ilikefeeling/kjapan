@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Languages, Volume2, Copy, Check, X } from 'lucide-react';
-import { speakEmergencyKoreanGuide } from '../utils/audioAlert';
+import { speakTextJa } from '../utils/audioAlert';
 
 interface LanguageTranslateModalProps {
   onClose: () => void;
@@ -25,14 +25,14 @@ export const LanguageTranslateModal: React.FC<LanguageTranslateModalProps> = ({ 
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl border border-gray-200 max-h-[85vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="일본어 응급 회화 치트시트">
+      <div className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl border border-gray-200 max-h-[85vh] overflow-y-auto overscroll-contain">
         <div className="flex justify-between items-center border-b border-gray-100 pb-3">
           <div className="flex items-center gap-2">
             <Languages className="w-5 h-5 text-[#091426]" />
             <h3 className="font-black text-[18px] text-[#091426]">일본어 응급 회화 치트시트</h3>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-full bg-gray-100 text-gray-600 hover:bg-gray-200">
+          <button onClick={onClose} aria-label="닫기" className="p-1.5 rounded-full bg-gray-100 text-gray-600 hover:bg-gray-200 cursor-pointer">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -48,8 +48,9 @@ export const LanguageTranslateModal: React.FC<LanguageTranslateModalProps> = ({ 
                 <span className="text-[11px] font-bold text-gray-500 bg-gray-100 px-2 py-0.5 rounded">{item.cat}</span>
                 <div className="flex gap-1.5">
                   <button
-                    onClick={() => speakEmergencyKoreanGuide(item.jp)}
-                    className="p-1 bg-gray-100 hover:bg-gray-200 rounded text-gray-700 flex items-center gap-1 text-[11px] font-bold px-2"
+                    onClick={() => speakTextJa(item.jp)}
+                    aria-label={`${item.kr} 일본어 음성 듣기`}
+                    className="p-1 bg-gray-100 hover:bg-gray-200 rounded text-gray-700 flex items-center gap-1 text-[11px] font-bold px-2 cursor-pointer"
                   >
                     <Volume2 className="w-3.5 h-3.5" />
                     <span>음성</span>

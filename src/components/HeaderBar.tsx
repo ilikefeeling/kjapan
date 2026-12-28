@@ -1,5 +1,5 @@
 import React from 'react';
-import { Languages, UserCheck, LogIn, LogOut, CreditCard } from 'lucide-react';
+import { Languages, UserCheck, LogIn, LogOut, CreditCard, Sparkles } from 'lucide-react';
 
 interface HeaderBarProps {
   isOnline: boolean;
@@ -36,13 +36,24 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     <div className="fixed top-0 left-0 right-0 w-full z-40 bg-[#fbf8fa]">
       {/* Main App Bar */}
       <header className="w-full bg-[#fbf8fa] shadow-sm border-b border-[#c5c6cd]/30 flex justify-between items-center px-4 h-[88px]">
-        <button
-          onClick={onOpenTranslate}
-          className="p-2 sm:p-2.5 rounded-lg text-[#091426] hover:bg-[#f0edef] active:scale-95 transition-all flex items-center gap-1 cursor-pointer shrink-0"
-          title="일본어 응급 회화"
-        >
-          <Languages className="w-7 h-7 sm:w-9 sm:h-9" />
-        </button>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            onClick={onOpenTranslate}
+            aria-label="일본어 응급 회화 열기"
+            className="p-2 sm:p-2.5 rounded-lg text-[#091426] hover:bg-[#f0edef] active:scale-95 transition-all flex items-center gap-1 cursor-pointer shrink-0"
+            title="일본어 응급 회화"
+          >
+            <Languages className="w-6 h-6 sm:w-8 sm:h-8" />
+          </button>
+          <button
+            onClick={onOpenAiAssist}
+            aria-label="AI 긴급 재난 도우미 열기"
+            className="p-2 sm:p-2.5 rounded-lg text-amber-600 hover:bg-amber-50 active:scale-95 transition-all flex items-center gap-1 cursor-pointer shrink-0"
+            title="AI 긴급 재난 도우미"
+          >
+            <Sparkles className="w-5 h-5 sm:w-6 sm:h-6" />
+          </button>
+        </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <h1 className="font-bold text-[22px] sm:text-[28px] text-[#091426] tracking-tight">KJapan</h1>
@@ -90,6 +101,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               {onLogout && (
                 <button
                   onClick={onLogout}
+                  aria-label="로그아웃"
                   className="px-2.5 py-1.5 sm:px-4 sm:py-2 rounded-md bg-red-100 hover:bg-red-200 text-red-700 font-extrabold text-[12px] sm:text-[14px] flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap shrink-0"
                   title="로그아웃"
                 >

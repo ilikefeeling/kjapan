@@ -8,6 +8,16 @@ interface PaymentPageProps {
   onBack?: () => void;
   onTriggerTestPush?: () => void;
   onGoLogin?: () => void;
+  onOpenLegal?: (docType: 'privacy' | 'terms' | 'refund') => void;
+}
+
+function toLocalDatetimeInput(d: Date): string {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const min = String(d.getMinutes()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
 }
 
 const JAPAN_AIRPORTS = [
@@ -21,24 +31,25 @@ const JAPAN_AIRPORTS = [
   { code: 'OTHER', name: '기타 일본 공항' },
 ];
 
-export const PaymentPage: React.FC<PaymentPageProps> = ({ user, onPaymentComplete, onBack, onTriggerTestPush, onGoLogin }) => {
+export const PaymentPage: React.FC<PaymentPageProps> = ({ user, onPaymentComplete, onBack, onTriggerTestPush, onGoLogin, onOpenLegal }) => {
   const [successData, setSuccessData] = useState<any>(null);
   const [isPaid, setIsPaid] = useState<boolean>(false);
   const [showWarningModal, setShowWarningModal] = useState<boolean>(false);
+  const [agreedTerms, setAgreedTerms] = useState<boolean>(false);
 
-  // Default dates: arrival 3 days later 10:00, departure 7 days later 18:00
+  // Default dates in local timezone: arrival 3 days later 10:00, departure 7 days later 18:00
   const defaultArrival = useMemo(() => {
     const d = new Date();
     d.setDate(d.getDate() + 3);
     d.setHours(10, 0, 0, 0);
-    return d.toISOString().slice(0, 16);
+    return toLocalDatetimeInput(d);
   }, []);
 
   const defaultDeparture = useMemo(() => {
     const d = new Date();
     d.setDate(d.getDate() + 7);
     d.setHours(18, 0, 0, 0);
-    return d.toISOString().slice(0, 16);
+    return toLocalDatetimeInput(d);
   }, []);
 
   const [arrivalDate, setArrivalDate] = useState<string>(defaultArrival);
@@ -46,30 +57,42 @@ export const PaymentPage: React.FC<PaymentPageProps> = ({ user, onPaymentComplet
   const [arrivalAirport, setArrivalAirport] = useState<string>('NRT');
   const [departureAirport, setDepartureAirport] = useState<string>('NRT');
 
-  // Service calculated dates
+  // Service calculated dates with Invalid Date guards
   const serviceStartDate = useMemo(() => {
-    return new Date(arrivalDate);
+    const d = new Date(arrivalDate);
+    return Number.isNaN(d.getTime()) ? null : d;
   }, [arrivalDate]);
 
   const serviceEndDate = useMemo(() => {
-    const start = new Date(arrivalDate);
-    return new Date(start.getTime() + 10 * 24 * 60 * 60 * 1000);
-  }, [arrivalDate]);
+    if (!serviceStartDate) return null;
+    return new Date(serviceStartDate.getTime() + 10 * 24 * 60 * 60 * 1000);
+  }, [serviceStartDate]);
+
+  const parsedDepartureDate = useMemo(() => {
+    const d = new Date(departureDate);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }, [departureDate]);
+
+  const isDateRangeValid = Boolean(
+    serviceStartDate &&
+    parsedDepartureDate &&
+    parsedDepartureDate.getTime() >= serviceStartDate.getTime()
+  );
 
   // Trip duration & coverage check
   const tripDurationDays = useMemo(() => {
-    const arr = new Date(arrivalDate).getTime();
-    const dep = new Date(departureDate).getTime();
-    const diffHours = (dep - arr) / (1000 * 60 * 60);
+    if (!serviceStartDate || !parsedDepartureDate) return 1;
+    const diffHours = (parsedDepartureDate.getTime() - serviceStartDate.getTime()) / (1000 * 60 * 60);
     return Math.max(1, Math.ceil(diffHours / 24));
-  }, [arrivalDate, departureDate]);
+  }, [serviceStartDate, parsedDepartureDate]);
 
   const isFullyCovered = useMemo(() => {
-    const dep = new Date(departureDate).getTime();
-    return dep <= serviceEndDate.getTime();
-  }, [departureDate, serviceEndDate]);
+    if (!parsedDepartureDate || !serviceEndDate) return false;
+    return parsedDepartureDate.getTime() <= serviceEndDate.getTime();
+  }, [parsedDepartureDate, serviceEndDate]);
 
-  const formatDateStr = (date: Date) => {
+  const formatDateStr = (date: Date | null) => {
+    if (!date || Number.isNaN(date.getTime())) return '날짜를 선택해 주세요';
     const yyyy = date.getFullYear();
     const mm = String(date.getMonth() + 1).padStart(2, '0');
     const dd = String(date.getDate()).padStart(2, '0');
@@ -79,6 +102,7 @@ export const PaymentPage: React.FC<PaymentPageProps> = ({ user, onPaymentComplet
   };
 
   const handlePaymentSuccess = (data: any) => {
+    if (!serviceStartDate || !serviceEndDate) return;
     setSuccessData(data);
     setIsPaid(true);
     onPaymentComplete({
@@ -86,13 +110,13 @@ export const PaymentPage: React.FC<PaymentPageProps> = ({ user, onPaymentComplet
       isPremium: true,
       passType: '10_DAYS',
       status: 'PRE_ACTIVE',
-      arrivalDate: new Date(arrivalDate).toISOString(),
-      departureDate: new Date(departureDate).toISOString(),
+      arrivalDate: serviceStartDate.toISOString(),
+      departureDate: (parsedDepartureDate || serviceEndDate).toISOString(),
       arrivalAirport,
       departureAirport,
-      passStartsAt: serviceStartDate.toISOString(),
-      passExpiresAt: serviceEndDate.toISOString(),
-      premiumExpiresAt: serviceEndDate.toISOString(),
+      passStartsAt: data?.payment?.validFrom || serviceStartDate.toISOString(),
+      passExpiresAt: data?.expiresAt || serviceEndDate.toISOString(),
+      premiumExpiresAt: data?.expiresAt || serviceEndDate.toISOString(),
       offlineMapDownloaded: true,
     });
   };
@@ -100,19 +124,19 @@ export const PaymentPage: React.FC<PaymentPageProps> = ({ user, onPaymentComplet
   return (
     <div className="space-y-4 pb-20 max-w-md mx-auto">
       {/* Header */}
-      <div className="flex items-center justify-between bg-white p-3.5 rounded-xl border border-gray-200 card-shadow">
-        <div className="flex items-center gap-2">
+      <div className="flex items-center justify-between gap-2 bg-white p-3.5 rounded-xl border border-gray-200 card-shadow">
+        <div className="flex items-center gap-1.5 min-w-0">
           {onBack && !isPaid && (
-            <button onClick={onBack} className="p-1 rounded-lg hover:bg-gray-100 font-bold">
+            <button onClick={onBack} aria-label="뒤로가기" className="p-1 rounded-lg hover:bg-gray-100 font-bold shrink-0 cursor-pointer">
               <ArrowLeft className="w-5 h-5 text-gray-700" />
             </button>
           )}
-          <h2 className="font-black text-[18px] text-[#091426] flex items-center gap-1.5">
-            <Sparkles className="w-5 h-5 text-amber-500 fill-amber-300" />
+          <h2 className="font-black text-[15px] sm:text-[18px] text-[#091426] flex items-center gap-1 whitespace-nowrap">
+            <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-amber-500 fill-amber-300 shrink-0" />
             <span>10일 안전 여행 패스</span>
           </h2>
         </div>
-        <span className="text-[11px] font-bold bg-amber-100 text-amber-900 px-2.5 py-1 rounded-full border border-amber-300">
+        <span className="text-[10.5px] sm:text-[11px] font-bold bg-amber-100 text-amber-900 px-2 py-1 rounded-full border border-amber-300 whitespace-nowrap shrink-0">
           $1 USD (단일 패스)
         </span>
       </div>
@@ -370,13 +394,40 @@ export const PaymentPage: React.FC<PaymentPageProps> = ({ user, onPaymentComplet
           <span>$1 USD 안전 결제 진행 (PayPal)</span>
         </h4>
 
-        <PayPalButton
-          userId={user?.uid || 'kakao_77492100'}
-          passStartsAt={serviceStartDate.toISOString()}
-          passExpiresAt={serviceEndDate.toISOString()}
-          onSuccess={handlePaymentSuccess}
-          onGoHome={onBack}
-        />
+        {!isDateRangeValid && (
+          <div className="bg-red-50 border border-red-200 text-red-700 text-[12px] font-bold p-3 rounded-xl">
+            ⚠️ 올바른 입국·출국 일시를 입력해 주세요. (출국 일시는 입국 일시 이후여야 합니다.)
+          </div>
+        )}
+
+        <label className="flex items-start gap-2.5 text-[12px] text-gray-700 bg-gray-50 p-3 rounded-xl border border-gray-200 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={agreedTerms}
+            onChange={(e) => setAgreedTerms(e.target.checked)}
+            className="mt-0.5 w-4 h-4 accent-[#091426] shrink-0"
+          />
+          <span className="leading-snug">
+            <strong>[필수]</strong>{' '}
+            <button type="button" onClick={() => onOpenLegal?.('terms')} className="underline font-bold text-blue-700">이용약관 및 재난 면책</button>,{' '}
+            <button type="button" onClick={() => onOpenLegal?.('privacy')} className="underline font-bold text-blue-700">개인정보처리방침</button>,{' '}
+            <button type="button" onClick={() => onOpenLegal?.('refund')} className="underline font-bold text-blue-700">환불 정책</button>을 확인하였으며 결제에 동의합니다.
+          </span>
+        </label>
+
+        {isDateRangeValid && agreedTerms && serviceStartDate && serviceEndDate && user?.uid ? (
+          <PayPalButton
+            userId={user.uid}
+            passStartsAt={serviceStartDate.toISOString()}
+            passExpiresAt={serviceEndDate.toISOString()}
+            onSuccess={handlePaymentSuccess}
+            onGoHome={onBack}
+          />
+        ) : (
+          <div className="bg-gray-100 text-gray-500 text-center py-3.5 px-4 rounded-xl text-[12.5px] font-bold">
+            {!isDateRangeValid ? '입출국 일시를 먼저 확인해 주세요.' : '위 필수 약관에 동의하시면 PayPal 결제 버튼이 활성화됩니다.'}
+          </div>
+        )}
 
         {onBack && !isPaid && (
           <button
