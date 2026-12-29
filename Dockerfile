@@ -8,10 +8,11 @@ ENV PORT=3000
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
-COPY dist ./dist
-COPY dist-server ./dist-server
+COPY --chown=node:node dist ./dist
+COPY --chown=node:node dist-server ./dist-server
+
+USER node
 
 EXPOSE 3000
 
 CMD ["node", "dist-server/server.cjs"]
-

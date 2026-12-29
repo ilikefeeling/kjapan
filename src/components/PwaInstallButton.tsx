@@ -6,7 +6,12 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-export const PwaInstallButton: React.FC = () => {
+interface PwaInstallButtonProps {
+  variant?: 'bar' | 'tile';
+  onStatusMessage?: (msg: string) => void;
+}
+
+export const PwaInstallButton: React.FC<PwaInstallButtonProps> = ({ variant = 'bar', onStatusMessage }) => {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState<boolean>(false);
   const [showGuideModal, setShowGuideModal] = useState<boolean>(false);
@@ -45,11 +50,15 @@ export const PwaInstallButton: React.FC = () => {
     };
   }, []);
 
-  if (isInstalled && !justInstalled) {
+  if (variant === 'bar' && isInstalled && !justInstalled) {
     return null;
   }
 
   const handleInstallClick = async () => {
+    if (isInstalled || justInstalled) {
+      onStatusMessage?.('✅ 이미 홈 화면에 KJapan 앱이 저장되어 실행 중입니다.');
+      return;
+    }
     if (deferredPrompt) {
       try {
         await deferredPrompt.prompt();
@@ -68,7 +77,50 @@ export const PwaInstallButton: React.FC = () => {
 
   return (
     <>
-      {justInstalled ? (
+      {variant === 'tile' ? (
+        <button
+          type="button"
+          onClick={handleInstallClick}
+          className={`relative ${
+            isInstalled || justInstalled
+              ? 'bg-[#065F46] hover:bg-[#064E3B]'
+              : 'bg-[#0F766E] hover:bg-[#115E59] kjapan-warn-blink border-2 border-yellow-300'
+          } active:scale-[0.98] text-white rounded-2xl p-3.5 min-h-[124px] flex flex-col justify-between text-left shadow-md transition-transform duration-150 cursor-pointer overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300 focus-visible:ring-offset-2`}
+        >
+          <div className="flex items-center justify-between w-full">
+            <span className="relative inline-flex items-center">
+              {isInstalled || justInstalled ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-200 shrink-0" aria-hidden="true" />
+              ) : (
+                <>
+                  <Smartphone className="w-4 h-4 text-yellow-200 shrink-0" aria-hidden="true" />
+                  <span className="relative flex h-2.5 w-2.5 ml-1.5" aria-hidden="true">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-yellow-200 opacity-90"></span>
+                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-yellow-300"></span>
+                  </span>
+                </>
+              )}
+            </span>
+            <span
+              className={`text-[10px] font-black px-2.5 py-0.5 rounded-full tracking-tight whitespace-nowrap ${
+                isInstalled || justInstalled
+                  ? 'bg-emerald-200 text-[#064e3b]'
+                  : 'bg-yellow-300 text-[#0f172a] animate-pulse'
+              }`}
+            >
+              {isInstalled || justInstalled ? '설치 완료 ✓' : '3초 설치'}
+            </span>
+          </div>
+          <div className="space-y-0.5">
+            <span className="block text-[17px] font-black tracking-tight leading-snug break-keep">
+              홈 화면 앱 저장
+            </span>
+            <span className="block text-[11.5px] font-semibold text-teal-100 leading-snug break-keep">
+              {isInstalled || justInstalled ? '홈 화면 앱으로 실행 중' : '스토어 없이 바로 실행'}
+            </span>
+          </div>
+        </button>
+      ) : justInstalled ? (
         <div className="w-full bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl px-4 py-2.5 text-[12.5px] font-bold flex items-center justify-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
           <span>홈 화면에 KJapan 앱이 저장되었습니다!</span>
@@ -135,6 +187,10 @@ export const PwaInstallButton: React.FC = () => {
                   <span className="w-5 h-5 rounded-full bg-[#091426] text-white text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5">3</span>
                   <span className="leading-snug">우측 상단 <strong>"추가"</strong>를 누르면 바탕화면에 KJapan 앱 아이콘이 생성됩니다!</span>
                 </li>
+                <li className="flex items-start gap-2.5 bg-amber-50 border border-amber-200 p-3 rounded-xl">
+                  <span className="w-5 h-5 rounded-full bg-amber-700 text-white text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5">4</span>
+                  <span className="leading-snug text-amber-950">바탕화면 <strong>KJapan 앱 아이콘으로 다시 연 뒤</strong> 「실시간 지진 알림」을 켜시면 잠금화면 속보가 작동합니다.</span>
+                </li>
               </ol>
             ) : (
               <ol className="space-y-2.5 text-[13px] font-semibold text-gray-700">
@@ -165,3 +221,4 @@ export const PwaInstallButton: React.FC = () => {
     </>
   );
 };
+

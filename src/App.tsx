@@ -22,16 +22,29 @@ import { PaymentPage } from './pages/PaymentPage';
 import { AdminDashboard } from './pages/admin/AdminDashboard';
 import { DomesticContactsModal, DomesticContact } from './components/DomesticContactsModal';
 import { LegalModal, LegalDocType } from './components/LegalModal';
-import { PwaInstallButton } from './components/PwaInstallButton';
 import { initOfflineIndexedDB } from './utils/offlineShelter';
 import { playEmergencySirenTone, stopEmergencySirenTone, speakEmergencyKoreanGuide } from './utils/audioAlert';
 import { Bell } from 'lucide-react';
 
 export default function App() {
-  const [isOnline, setIsOnline] = useState<boolean>(true);
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [currentAlert, setCurrentAlert] = useState<TranslatedAlert | null>(null);
   const [isAudioPlaying, setIsAudioPlaying] = useState<boolean>(false);
+
+  // Sync real browser online/offline state
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
 
   // Main View Navigation Mode: 'main' | 'login' | 'payment' | 'admin'
   const initialViewMode = window.location.search.includes('admin_dashboard=true') ? 'admin' : 'main';
@@ -154,7 +167,7 @@ export default function App() {
       isAuthProcessing.current = true;
       const expectedState = sessionStorage.getItem('kakao_oauth_state');
       sessionStorage.removeItem('kakao_oauth_state');
-      if (expectedState && returnedState !== expectedState) {
+      if (!expectedState || !returnedState || returnedState !== expectedState) {
         setPushNotificationMessage("보안 검증(OAuth state)에 실패했습니다. 다시 로그인해 주세요.");
         setTimeout(() => setPushNotificationMessage(null), 4000);
         window.history.replaceState({}, document.title, window.location.pathname);
@@ -200,9 +213,8 @@ export default function App() {
 
   const lastAlertIdRef = useRef<string | null>(null);
 
-  // Subscribe to JMA Live Realtime Pipeline API (ONLY for paid users)
+  // Subscribe to JMA + P2PQuake Live Realtime Pipeline (SSE primary + 10s polling fallback, ONLY for paid users)
   useEffect(() => {
-    // Guard: Do NOT poll or deliver alerts to non-paid users
     if (!isPaidUser) {
       if (currentAlert) {
         setCurrentAlert(null);
@@ -211,19 +223,25 @@ export default function App() {
     }
 
     const controller = new AbortController();
+    let eventSource: EventSource | null = null;
+
+    const applyIncomingAlert = (incoming: TranslatedAlert | null) => {
+      if (incoming && incoming.alertLevel !== 'SAFETY') {
+        if (lastAlertIdRef.current !== incoming.alertId) {
+          lastAlertIdRef.current = incoming.alertId;
+          setCurrentAlert(incoming);
+        }
+      }
+    };
 
     const fetchJmaLive = async () => {
       try {
         const res = await fetch('/api/jma/live', { signal: controller.signal });
         const contentType = res.headers.get('content-type') || '';
-
         if (contentType.includes('application/json')) {
           const data = await res.json();
-          if (data.success && data.liveAlert && data.liveAlert.alertLevel !== 'SAFETY') {
-            if (lastAlertIdRef.current !== data.liveAlert.alertId) {
-              lastAlertIdRef.current = data.liveAlert.alertId;
-              setCurrentAlert(data.liveAlert);
-            }
+          if (data.success && data.liveAlert) {
+            applyIncomingAlert(data.liveAlert);
           }
         }
       } catch (err: any) {
@@ -233,11 +251,36 @@ export default function App() {
       }
     };
 
+    // Initial fetch + SSE real-time stream
     fetchJmaLive();
-    const interval = setInterval(fetchJmaLive, 10000);
+    if (typeof EventSource !== 'undefined') {
+      try {
+        eventSource = new EventSource('/api/jma/stream');
+        eventSource.onmessage = (evt) => {
+          try {
+            const parsed = JSON.parse(evt.data);
+            if (parsed) applyIncomingAlert(parsed);
+          } catch { /* ignore heartbeat/malformed */ }
+        };
+      } catch { /* fallback to polling */ }
+    }
+
+    // Listen for Service Worker notification click message -> focus live alert immediately
+    const handleSwMessage = (evt: MessageEvent) => {
+      if (evt.data?.type === 'OPEN_LIVE_ALERT') {
+        setViewMode('main');
+        setActiveTab('home');
+        fetchJmaLive();
+      }
+    };
+    navigator.serviceWorker?.addEventListener('message', handleSwMessage);
+
+    const interval = setInterval(fetchJmaLive, 15000);
     return () => {
       controller.abort();
       clearInterval(interval);
+      if (eventSource) eventSource.close();
+      navigator.serviceWorker?.removeEventListener('message', handleSwMessage);
     };
   }, [isPaidUser]);
 
@@ -350,7 +393,7 @@ export default function App() {
       passStartsAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
       passExpiresAt: userData.premiumExpiresAt || new Date(Date.now() + 13 * 24 * 60 * 60 * 1000).toISOString(),
       status: "PRE_ACTIVE",
-      fcmPushToken: "fcm_token_eew_kr_japan_pwa_994",
+      fcmPushToken: userPass.fcmPushToken || "",
       userName: userData.nickname || "여행자",
       userEmail: userData.email || "user@kakao.com",
       passportVerified: true,
@@ -422,11 +465,16 @@ export default function App() {
   };
 
   return (
-    <div className="bg-[#fbf8fa] text-[#1b1b1d] min-h-screen flex flex-col font-sans selection:bg-red-500 selection:text-white pb-[90px]">
+    <div className="bg-[#fbf8fa] text-[#1b1b1d] min-h-screen flex flex-col font-sans selection:bg-red-500 selection:text-white pb-[calc(96px+env(safe-area-inset-bottom))]">
       {/* Top Header Bar */}
       <HeaderBar
         isOnline={isOnline}
         onToggleOnline={() => setIsOnline(!isOnline)}
+        onGoHome={() => {
+          setViewMode('main');
+          setActiveTab('home');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
         onOpenTranslate={() => setShowTranslateModal(true)}
         onOpenPass={() => { setActiveTab('pass'); setViewMode('main'); }}
         onOpenSimulate={() => setShowSimulateModal(true)}
@@ -439,21 +487,30 @@ export default function App() {
         alertLevel={currentAlert ? currentAlert.alertLevel : 'SAFETY'}
       />
 
-      {/* FCM Simulated Push Notification Banner */}
+      {/* Accessible Push / Status Toast Banner */}
       {pushNotificationMessage && (
-        <div className="fixed top-[108px] left-4 right-4 z-50 bg-[#091426] text-white p-3 rounded-xl shadow-2xl border border-amber-400/50 flex items-center justify-between animate-bounce">
-          <div className="flex items-center gap-2 text-[13px] font-bold">
-            <Bell className="w-4 h-4 text-amber-400" />
-            <span>{pushNotificationMessage}</span>
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-[76px] left-4 right-4 max-w-md mx-auto z-50 bg-[#091426] text-white px-3.5 py-2.5 rounded-xl shadow-2xl border border-amber-400/50 flex items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2 text-[13px] font-bold min-w-0">
+            <Bell className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+            <span className="break-keep">{pushNotificationMessage}</span>
           </div>
-          <button onClick={() => setPushNotificationMessage(null)} className="text-gray-400 hover:text-white font-bold text-sm">
+          <button
+            type="button"
+            onClick={() => setPushNotificationMessage(null)}
+            aria-label="알림 닫기"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center text-gray-300 hover:text-white font-bold text-sm cursor-pointer shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+          >
             ✕
           </button>
         </div>
       )}
 
       {/* Main Content Area */}
-      <main className={`mt-[108px] px-4 pt-2 space-y-4 mx-auto w-full ${viewMode === 'admin' ? 'max-w-4xl' : 'max-w-md'}`}>
+      <main className={`mt-[76px] px-4 pt-2 space-y-3.5 mx-auto w-full ${viewMode === 'admin' ? 'max-w-4xl' : 'max-w-md'}`}>
         {/* View Mode: Admin Dashboard */}
         {viewMode === 'admin' && (
           <AdminDashboard
@@ -490,18 +547,35 @@ export default function App() {
                 {/* Hero Safety Status Card */}
                 <HeroSafetyCard
                   currentAlert={currentAlert}
-                  onFindShelter={() => setActiveTab('map')}
+                  onFindShelter={() => {
+                    handleStopAudio();
+                    setActiveTab('map');
+                  }}
                   onStopAudio={handleStopAudio}
+                  onDismissAlert={() => {
+                    handleStopAudio();
+                    setCurrentAlert(null);
+                  }}
                   isAudioPlaying={isAudioPlaying}
+                  isOnline={isOnline}
+                  isPaidUser={isPaidUser}
+                  onOpenPayment={() => setViewMode('payment')}
                 />
 
-                {/* Primary 2x2 Core Service Grid */}
+                {/* Primary 2x3 Core Service Grid (6 Large Boxes) */}
                 <MainActionButtons
                   onFindShelter={() => setActiveTab('map')}
                   onOpenManual={() => setActiveTab('manual')}
                   onOpenContacts={() => setShowContactsModal(true)}
                   onOpenSimulate={() => setShowMainWarningModal(true)}
                   onOpenAiAssist={() => setShowAiModal(true)}
+                  onPushStatusMessage={(msg) => {
+                    setPushNotificationMessage(msg);
+                    setTimeout(() => setPushNotificationMessage(null), 4500);
+                  }}
+                  onPushSubscriptionChange={(endpoint) => {
+                    setUserPass((prev) => ({ ...prev, fcmPushToken: endpoint }));
+                  }}
                 />
 
                 {/* Emergency SOS Quick Dial Bar: ONLY shown during active emergency alert (Option C) */}
@@ -521,9 +595,6 @@ export default function App() {
                   onRefreshGps={handleRefreshGps}
                   onChangeLocationPreset={handleChangeLocationPreset}
                 />
-
-                {/* PWA Mobile App Install Button */}
-                <PwaInstallButton />
 
                 {/* Legal & Emergency Disclaimer Footer */}
                 <div className="pt-2 pb-4 text-center space-y-2 border-t border-gray-200/70">

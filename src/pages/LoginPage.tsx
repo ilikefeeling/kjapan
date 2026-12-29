@@ -20,7 +20,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onClose })
         return;
       }
       const KAKAO_REDIRECT_URI = window.location.origin + "/";
-      const oauthState = Math.random().toString(36).slice(2) + Date.now().toString(36);
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      const oauthState = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
       try {
         sessionStorage.setItem('kakao_oauth_state', oauthState);
       } catch { /* ignore */ }

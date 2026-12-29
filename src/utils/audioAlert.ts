@@ -16,7 +16,7 @@ export function playEmergencySirenTone() {
     }
 
     if (audioCtx.state === 'suspended') {
-      audioCtx.resume();
+      audioCtx.resume().catch(() => {});
     }
 
     isPlayingSiren = true;

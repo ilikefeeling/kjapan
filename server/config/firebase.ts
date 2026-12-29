@@ -31,7 +31,8 @@ try {
 const inMemoryStore = {
   users: new Map<string, any>(),
   payments: new Map<string, any>(),
-  alerts: new Map<string, any>()
+  alerts: new Map<string, any>(),
+  pushSubscriptions: new Map<string, any>()
 };
 
 // Default seed data for non-production local testing only
@@ -260,4 +261,39 @@ export async function createEmergencyAlert(adminId: string, alertData: { titleKr
   }
 
   return alertRecord;
+}
+
+// Web Push Subscription Storage (Firestore + In-Memory Fallback)
+export interface StoredPushSubscription {
+  id: string;
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  uid?: string | null;
+  userAgent?: string;
+  updatedAt: string;
+}
+
+export async function savePushSubscription(sub: StoredPushSubscription) {
+  if (db) {
+    await db.collection('push_subscriptions').doc(sub.id).set(sub, { merge: true });
+  } else {
+    inMemoryStore.pushSubscriptions.set(sub.id, sub);
+  }
+  return sub;
+}
+
+export async function removePushSubscription(id: string) {
+  if (db) {
+    await db.collection('push_subscriptions').doc(id).delete();
+  } else {
+    inMemoryStore.pushSubscriptions.delete(id);
+  }
+}
+
+export async function getAllPushSubscriptions(): Promise<StoredPushSubscription[]> {
+  if (db) {
+    const snap = await db.collection('push_subscriptions').get();
+    return snap.docs.map((doc: any) => doc.data() as StoredPushSubscription);
+  }
+  return Array.from(inMemoryStore.pushSubscriptions.values());
 }

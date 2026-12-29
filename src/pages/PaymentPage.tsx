@@ -262,9 +262,9 @@ export const PaymentPage: React.FC<PaymentPageProps> = ({ user, onPaymentComplet
               <span>일본 출국 (귀국) 정보</span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <label className="text-[11px] font-bold text-gray-500 block mb-1">출국 일시</label>
+                <label className="text-[11px] font-bold text-gray-600 block mb-1">출국 일시</label>
                 <input
                   type="datetime-local"
                   value={departureDate}
@@ -409,22 +409,22 @@ export const PaymentPage: React.FC<PaymentPageProps> = ({ user, onPaymentComplet
           />
           <span className="leading-snug">
             <strong>[필수]</strong>{' '}
-            <button type="button" onClick={() => onOpenLegal?.('terms')} className="underline font-bold text-blue-700">이용약관 및 재난 면책</button>,{' '}
-            <button type="button" onClick={() => onOpenLegal?.('privacy')} className="underline font-bold text-blue-700">개인정보처리방침</button>,{' '}
-            <button type="button" onClick={() => onOpenLegal?.('refund')} className="underline font-bold text-blue-700">환불 정책</button>을 확인하였으며 결제에 동의합니다.
+            <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onOpenLegal?.('terms'); }} className="underline font-bold text-blue-700 cursor-pointer">이용약관 및 재난 면책</button>,{' '}
+            <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onOpenLegal?.('privacy'); }} className="underline font-bold text-blue-700 cursor-pointer">개인정보처리방침</button>,{' '}
+            <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onOpenLegal?.('refund'); }} className="underline font-bold text-blue-700 cursor-pointer">환불 정책</button>을 확인하였으며 결제에 동의합니다.
           </span>
         </label>
 
-        {isDateRangeValid && agreedTerms && serviceStartDate && serviceEndDate && user?.uid ? (
+        {isDateRangeValid && agreedTerms && serviceStartDate && serviceEndDate && (user?.uid || user?.id || user?.kakaoId) ? (
           <PayPalButton
-            userId={user.uid}
+            userId={user.uid || user.id || user.kakaoId}
             passStartsAt={serviceStartDate.toISOString()}
             passExpiresAt={serviceEndDate.toISOString()}
             onSuccess={handlePaymentSuccess}
             onGoHome={onBack}
           />
         ) : (
-          <div className="bg-gray-100 text-gray-500 text-center py-3.5 px-4 rounded-xl text-[12.5px] font-bold">
+          <div className="bg-gray-100 text-gray-700 text-center py-3.5 px-4 rounded-xl text-[12.5px] font-bold">
             {!isDateRangeValid ? '입출국 일시를 먼저 확인해 주세요.' : '위 필수 약관에 동의하시면 PayPal 결제 버튼이 활성화됩니다.'}
           </div>
         )}

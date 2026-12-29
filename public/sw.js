@@ -1,5 +1,5 @@
-// KJapan Service Worker - Offline-First Engine
-const CACHE_NAME = 'kjapan-v3';
+// KJapan Service Worker - Offline-First + Realtime Disaster Push Engine
+const CACHE_NAME = 'kjapan-v5';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -11,57 +11,51 @@ const STATIC_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      console.log('[SW] Pre-caching static assets for offline readiness');
-      return cache.addAll(STATIC_ASSETS);
-    })
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS))
   );
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames.map((name) => {
-          if (name !== CACHE_NAME) {
-            console.log('[SW] Removing stale cache:', name);
-            return caches.delete(name);
-          }
-        })
-      );
-    })
+    caches.keys().then((cacheNames) =>
+      Promise.all(
+        cacheNames.map((name) => (name !== CACHE_NAME ? caches.delete(name) : undefined))
+      )
+    )
   );
   self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
-  // Only handle GET requests
   if (event.request.method !== 'GET') return;
 
-  // Navigation fallback for SPA or API offline responses
+  // Never intercept SSE long-lived streams
+  if (event.request.url.includes('/api/jma/stream')) return;
+
+  // Navigation fallback for SPA
   if (event.request.mode === 'navigate') {
     event.respondWith(
-      fetch(event.request).catch(() => {
-        return caches.match('/index.html') || caches.match('/');
-      })
+      fetch(event.request).catch(() =>
+        caches.match('/index.html').then((res) => res || caches.match('/'))
+      )
     );
     return;
   }
 
-  // Network First for APIs with offline fallback
+  // Network First for APIs with explicit 503 offline fallback
   if (event.request.url.includes('/api/')) {
     event.respondWith(
-      fetch(event.request).catch(() => {
-        return new Response(
+      fetch(event.request).catch(() =>
+        new Response(
           JSON.stringify({
             offline: true,
             message: '현재 오프라인 상태입니다. 로컬 저장된 데이터로 동작 중입니다.',
             timestamp: new Date().toISOString()
           }),
-          { headers: { 'Content-Type': 'application/json' } }
-        );
-      })
+          { status: 503, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
     );
     return;
   }
@@ -76,41 +70,88 @@ self.addEventListener('fetch', (event) => {
               caches.open(CACHE_NAME).then((cache) => cache.put(event.request, networkResponse));
             }
           })
-          .catch(() => {/* Offline mode active */});
+          .catch(() => {});
         return cachedResponse;
       }
 
-      return fetch(event.request).then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
-          const clone = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-        }
-        return networkResponse;
-      });
+      return fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+            const clone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          }
+          return networkResponse;
+        })
+        .catch(() => caches.match('/index.html').then((r) => r || new Response('', { status: 503 })));
     })
   );
 });
 
 // Web Push Event Listener
 self.addEventListener('push', (event) => {
-  let data = { title: 'KJapan 긴급 재난 알림', body: '일본 지역 긴급 재난 정보가 업데이트되었습니다.' };
+  let data = {
+    title: '🚨 KJapan 긴급 재난 알림',
+    body: '일본 기상청 실시간 재난 속보가 수신되었습니다. 탭하여 대피소를 확인하세요.',
+    url: '/?alert=live',
+    alertLevel: 'WARNING'
+  };
   if (event.data) {
     try {
-      data = event.data.json();
+      data = { ...data, ...event.data.json() };
     } catch (e) {
       data.body = event.data.text();
     }
   }
 
+  const safeUrl =
+    typeof data.url === 'string' && data.url.startsWith('/') && !data.url.startsWith('//')
+      ? data.url
+      : '/?alert=live';
+
   const options = {
     body: data.body,
-    icon: '/kjapan_app_icon.png',
-    badge: '/kjapan_app_icon.png',
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
     vibrate: [300, 100, 300, 100, 500],
-    tag: 'jma-disaster-alert',
+    tag: data.alertId || 'jma-disaster-alert',
     renotify: true,
-    data: data
+    requireInteraction: true,
+    data: {
+      url: safeUrl,
+      alertId: data.alertId || null,
+      alertLevel: data.alertLevel || 'WARNING'
+    },
+    actions: [
+      { action: 'open', title: '대피소·속보 바로 보기' }
+    ]
   };
 
   event.waitUntil(self.registration.showNotification(data.title, options));
+});
+
+// Tap notification -> focus existing KJapan window or launch app immediately
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const rawUrl = event.notification.data?.url;
+  const targetUrl =
+    typeof rawUrl === 'string' && rawUrl.startsWith('/') && !rawUrl.startsWith('//')
+      ? rawUrl
+      : '/?alert=live';
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) {
+          client.postMessage({
+            type: 'OPEN_LIVE_ALERT',
+            alertId: event.notification.data?.alertId || null
+          });
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+    })
+  );
 });
