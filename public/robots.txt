@@ -2,5 +2,7 @@ User-agent: *
 Allow: /
 Disallow: /admin
 Disallow: /api/
+Disallow: /payment
+Disallow: /my-pass
 
 Sitemap: https://www.kjapan.site/sitemap.xml

@@ -24,6 +24,7 @@ import { DomesticContactsModal, DomesticContact } from './components/DomesticCon
 import { LegalModal, LegalDocType } from './components/LegalModal';
 import { initOfflineIndexedDB } from './utils/offlineShelter';
 import { playEmergencySirenTone, stopEmergencySirenTone, speakEmergencyKoreanGuide } from './utils/audioAlert';
+import { trackEvent } from './utils/analytics';
 import { Bell } from 'lucide-react';
 
 export default function App() {
@@ -146,6 +147,16 @@ export default function App() {
         }
       })
       .catch(() => { /* offline fallback */ });
+  }, []);
+
+  // Ensure canonical link stays clean without query parameters (?utm_, ?ref_, etc.)
+  useEffect(() => {
+    const siteUrl = ((import.meta as any).env?.VITE_SITE_URL || 'https://www.kjapan.site').replace(/\/$/, '');
+    const cleanPath = window.location.pathname === '/' ? '/' : window.location.pathname;
+    const link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (link) {
+      link.href = `${siteUrl}${cleanPath}`;
+    }
   }, []);
 
   // Seed IndexedDB Offline Shelters
@@ -376,6 +387,7 @@ export default function App() {
   };
 
   const handleLoginSuccess = (userData: any, token?: string) => {
+    trackEvent('login', { method: 'kakao' });
     setUser(userData);
     try {
       localStorage.setItem('kJapanUser', JSON.stringify(userData));
@@ -409,6 +421,7 @@ export default function App() {
   };
 
   const handlePaymentComplete = (updatedUser: any) => {
+    trackEvent('purchase', { currency: 'USD', value: 1.0, item_name: '10_day_safety_pass' });
     setUser(updatedUser);
     try {
       localStorage.setItem('kJapanUser', JSON.stringify(updatedUser));
@@ -564,10 +577,10 @@ export default function App() {
 
                 {/* Primary 2x3 Core Service Grid (6 Large Boxes) */}
                 <MainActionButtons
-                  onFindShelter={() => setActiveTab('map')}
-                  onOpenManual={() => setActiveTab('manual')}
-                  onOpenContacts={() => setShowContactsModal(true)}
-                  onOpenSimulate={() => setShowMainWarningModal(true)}
+                  onFindShelter={() => { trackEvent('open_shelter_map'); setActiveTab('map'); }}
+                  onOpenManual={() => { trackEvent('open_disaster_manual'); setActiveTab('manual'); }}
+                  onOpenContacts={() => { trackEvent('open_safety_ping'); setShowContactsModal(true); }}
+                  onOpenSimulate={() => { trackEvent('open_alert_simulation'); setShowMainWarningModal(true); }}
                   onOpenAiAssist={() => setShowAiModal(true)}
                   onPushStatusMessage={(msg) => {
                     setPushNotificationMessage(msg);
@@ -706,6 +719,7 @@ export default function App() {
           contacts={domesticContacts}
           onUpdateContacts={handleUpdateDomesticContacts}
           onSendSafetyPing={(name) => {
+            trackEvent('send_safety_ping');
             setPushNotificationMessage(`[KJapan 안심 핑] ${name}님에게 "현재 안전 대피 완료" 메시지가 발송되었습니다.`);
             setTimeout(() => setPushNotificationMessage(null), 4000);
           }}

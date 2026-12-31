@@ -97,7 +97,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   title="프로필 및 이용권 보기"
                 >
                   {user.profileImage ? (
-                    <img src={user.profileImage} alt="" className="w-7 h-7 rounded-full border border-gray-300 object-cover shrink-0" />
+                    <img src={user.profileImage} alt={`${user.nickname || '여행자'} 프로필`} className="w-7 h-7 rounded-full border border-gray-300 object-cover shrink-0" />
                   ) : (
                     <UserCheck className="w-5 h-5 text-gray-800 shrink-0" aria-hidden="true" />
                   )}
